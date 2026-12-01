@@ -175,7 +175,8 @@ local function OnCancelAuraEvent(event, unit, _, spellId)
 	end
 end
 
-if cls == "MAGE" then
+-- 取消操控（操控时间）仅正式服有该技能
+if cls == "MAGE" and WOW_PROJECT_ID == WOW_PROJECT_MAINLINE then
 	ns.event('PLAYER_ENTERING_WORLD', OnCancelAuraEvent)
 	ns.event('UNIT_SPELLCAST_SUCCEEDED', OnCancelAuraEvent)
 end

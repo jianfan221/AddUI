@@ -75,7 +75,9 @@ end)
 ns.AddTab("职业", function()
 	ns.AddSection("法师")
 	ns.AddCheck("奥术涌动倒数", "奥术涌动结束提前4秒声音提醒", "mageCountdown")
-	ns.AddCheck("取消操控按钮", "BUFF栏左侧取消操控时间的按钮", "cancelAuraBtn")
+	if WOW_PROJECT_ID == WOW_PROJECT_MAINLINE then
+		ns.AddCheck("取消操控按钮", "BUFF栏左侧取消操控时间的按钮", "cancelAuraBtn")
+	end
 	ns.AddSection("萨满")
 	ns.AddCheck("升腾倒数", "萨满升腾结束提前4秒声音提醒", "shamanCountdown")
 	ns.AddCheck("自然守护者冷却", "小队在队伍旁,团队在编辑模式调位置", "shamanGuardianCountdown")
