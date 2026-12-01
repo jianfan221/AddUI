@@ -65,6 +65,8 @@ if WOW_PROJECT_ID == WOW_PROJECT_CAMELOT then
 			btn:SetScript("OnClick", function(button)
 				if not button.whoName then return end
 				C_ChatInfo.SendChatMessage(GetWhisperText(), "WHISPER", nil, button.whoName)
+				-- 发完先藏起来，等下一次列表刷新（InitButton 重新调用）再出现
+				button:Hide()
 			end)
 			btn:SetScript("OnEnter", function(button)
 				if not button.whoName then return end
@@ -78,13 +80,9 @@ if WOW_PROJECT_ID == WOW_PROJECT_CAMELOT then
 		end
 		local info = elementData.info
 		local whoName = info and info.fullName
-		local area = info and info.area
-		local zone = GetMyZone()
-		-- 只在「对方和自己同一区域」的行显示按钮
-		local sameZone = area and zone and area ~= "" and
-			(area == zone or area:find(zone, 1, true) or zone:find(area, 1, true))
+		-- 查询到的每一行都显示按钮（只排除自己）
 		self.AddUIWhisper.whoName = whoName
-		self.AddUIWhisper:SetShown(sameZone and whoName ~= nil and whoName ~= GetUnitName("player"))
+		self.AddUIWhisper:SetShown(whoName ~= nil and whoName ~= GetUnitName("player"))
 	end
 
 	-- 打开谁列表时输入框默认填本区域
