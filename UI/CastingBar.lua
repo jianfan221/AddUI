@@ -133,8 +133,9 @@ local ChannelTickMap = {
 	[5143] = 7, -- 奥术飞弹
 }
 local ArcaneMissileLines = {}
+local skipChannelTicks = WOW_PROJECT_ID == WOW_PROJECT_CAMELOT -- 无限服不需要分段线
 ns.event('UNIT_SPELLCAST_CHANNEL_START', function(event, unit, castGUID, spellID)
-	if unit ~= "player" then return end
+	if skipChannelTicks or unit ~= "player" then return end
 	-- 先隐藏所有分割线：既清理上次分段比本次多的残留，也覆盖非分段法术
 	for _, line in ipairs(ArcaneMissileLines) do line:Hide() end
 	local ticks = ChannelTickMap[spellID]
@@ -156,7 +157,7 @@ ns.event('UNIT_SPELLCAST_CHANNEL_START', function(event, unit, castGUID, spellID
 	end
 end)
 ns.event('UNIT_SPELLCAST_CHANNEL_STOP', function(event, unit, castGUID, spellID)
-	if unit ~= "player" then return end
+	if skipChannelTicks or unit ~= "player" then return end
 	for _, line in ipairs(ArcaneMissileLines) do line:Hide() end
 end)
 
