@@ -4,8 +4,34 @@ if SocialUIFrame then
 	ns.tips("好友列表卡片重新布局")
 	-- ⚠️ 卡片是暴雪框体：自建文本别写成 self.AddUIxxx 字段（会染脏暴雪对象），用弱键表存
 	local raceTexts = setmetatable({}, {__mode = "k"})
+	local factionTexts = setmetatable({}, {__mode = "k"})
+
+	local function EnsureCardText(self, cache)
+		local text = cache[self]
+		if text then return text end
+		text = self:CreateFontString(nil, "ARTWORK")
+		local fontObject = self.Level:GetFontObject()
+		if fontObject then
+			text:SetFontObject(fontObject)
+		else
+			text:SetFont(self.Level:GetFont())
+		end
+		cache[self] = text
+		return text
+	end
+
+	-- 阵营文本：gameAccountInfo.factionName 是英文标识 "Alliance"/"Horde"
+	local factionLabels = {
+		Alliance = FACTION_ALLIANCE or "联盟",
+		Horde = FACTION_HORDE or "部落",
+	}
+	local factionColors = {
+		Alliance = CreateColor(0, 0.44, 0.87),
+		Horde = CreateColor(0.83, 0.06, 0.06),
+	}
+
 	ns.hook(FriendsListSocialCardMixin, "Initialize", function(self, node)
-		-- 重排：一行 战网名 + 角色名，二行 等级 种族 职业，三行 位置-服务器(暴雪默认文本)
+		-- 重排：一行 战网名 + 角色名，二行 等级 职业 种族 阵营，三行 位置-服务器(暴雪默认文本)
 		local gameAccountInfo = self.elementData and self.elementData.accountInfo and self.elementData.accountInfo.gameAccountInfo
 
 		self.FriendName:SetPoint("TOPLEFT", self.TextHolder, "TOPLEFT", 5, 5)
@@ -22,18 +48,9 @@ if SocialUIFrame then
 		self.Level:ClearAllPoints()
 		self.Level:SetPoint("TOPLEFT", self.FriendName, "BOTTOMLEFT", 0, -5)
 
-		-- 种族：自建 FontString，跟在职业后面（暴雪没有种族文本）
-		local raceText = raceTexts[self]
-		if not raceText then
-			raceText = self:CreateFontString(nil, "ARTWORK")
-			local fontObject = self.Level:GetFontObject()
-			if fontObject then
-				raceText:SetFontObject(fontObject)
-			else
-				raceText:SetFont(self.Level:GetFont())
-			end
-			raceTexts[self] = raceText
-		end
+		-- 种族/阵营：自建 FontString，跟在职业后面（暴雪没有这两个文本）
+		local raceText = EnsureCardText(self, raceTexts)
+		local factionText = EnsureCardText(self, factionTexts)
 
 		self.Class:Show()
 		self.Class:ClearAllPoints()
@@ -45,6 +62,15 @@ if SocialUIFrame then
 		raceText:SetPoint("LEFT", self.Class, "RIGHT", 6, 0)
 		raceText:SetText(hasRace and raceName or "")
 		raceText:SetShown(hasRace)
+
+		-- 阵营跟在种族后面（没有种族时直接跟职业），联盟蓝 / 部落红
+		local factionName = gameAccountInfo and gameAccountInfo.factionName
+		local factionLabel = factionName and factionLabels[factionName]
+		local factionColor = factionName and factionColors[factionName]
+		factionText:ClearAllPoints()
+		factionText:SetPoint("LEFT", hasRace and raceText or self.Class, "RIGHT", 6, 0)
+		factionText:SetText(factionLabel and factionColor:WrapTextInColorCode(factionLabel) or "")
+		factionText:SetShown(factionLabel ~= nil)
 
 		self.Location:ClearAllPoints()
 		self.Location:SetPoint("TOPLEFT", self.Level, "BOTTOMLEFT", 0, -5)
