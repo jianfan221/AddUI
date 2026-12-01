@@ -121,20 +121,19 @@ weimian:SetFont("fonts\\ARHei.ttf", 11, "OUTLINE")
 local maptop = MinimapCluster.BorderTop
 weimian:SetPoint("RIGHT",maptop,"RIGHT",0,0)
 idframe:SetScript("OnEvent", function(self,event,aaaa)
-if event == "UPDATE_MOUSEOVER_UNIT" then
-	if issecretvalue(UnitGUID("mouseover")) then return end
-    local guid = UnitGUID("mouseover")
-	if not guid then return end
-    local types, _, _, _, zoneID, unitID = strsplit("-", guid)
-	local ids = tonumber(unitID)
-	if types == "Pet" then return end;
-	if zoneID == nil then return end;
-    if NoID[ids] then return end;
-	weimian:SetText("位面:"..zoneID)	
-elseif event == "ZONE_CHANGED_NEW_AREA" then
-	weimian:SetText("")
-end
-		
+    if event == "UPDATE_MOUSEOVER_UNIT" then
+        if issecretvalue(UnitGUID("mouseover")) then return end
+        local guid = UnitGUID("mouseover")
+        if not guid then return end
+        local types, _, _, _, zoneID, unitID = strsplit("-", guid)
+        local ids = tonumber(unitID)
+        if types == "Pet" then return end;
+        if zoneID == nil then return end;
+        if NoID[ids] then return end;
+        weimian:SetText("位面:"..zoneID)	
+    elseif event == "ZONE_CHANGED_NEW_AREA" then
+        weimian:SetText("")
+    end
 end)
 
 --大地图输入坐标https://bbs.nga.cn/read.php?tid=24183736&_fp=3
