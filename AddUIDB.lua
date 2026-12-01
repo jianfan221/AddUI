@@ -19,7 +19,6 @@ ns.Defaults = {
 
 	-- ═══════ 第二列 ═══════
 	comb = true, -- 进入战斗提示
-	deathRecapAlert = true, -- 死亡伤害提示
 	zu = true, -- 密语自动邀请
 	lfgkg = true, -- LFG增强
 	whoWhisperText = "有空组个,求跨个位面,谢谢", -- 谁列表一键私聊的密语内容（可修改）
