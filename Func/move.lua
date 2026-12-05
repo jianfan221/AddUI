@@ -57,6 +57,17 @@ SetMove("CollectionsJournal", "Blizzard_Collections")		--收藏（坐骑/宠物�
 SetMove("EncounterJournal", "Blizzard_EncounterJournal")	--冒险指南
 SetMove("HousingDashboardFrame", "Blizzard_HousingDashboard")	--住宅信息板
 
+-- 无限服：寻求组队主框体（LFGParentFrame）可拖动
+-- 包是懒加载，必须等加载完；子页 setAllPoints 铺满父框体又自己吃鼠标，关掉后空白处点击才能穿透到父框体
+if WOW_PROJECT_ID == WOW_PROJECT_CAMELOT then
+	EventUtil.ContinueOnAddOnLoaded("Blizzard_GroupFinder_VanillaStyle", function()
+		for _, page in ipairs({LFGBrowseFrame, LFGListingFrame, LFGWhoListFrame}) do
+			if page then page:EnableMouse(false) end
+		end
+		SetMove("LFGParentFrame")
+	end)
+end
+
 -- 聆听对话框（小地图下方部件）固定到屏幕正上方（布局后被拉回则再钉回）
 hooksecurefunc("ManageFramePositions", function()
 	local f = UIWidgetBelowMinimapContainerFrame
