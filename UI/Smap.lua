@@ -101,40 +101,42 @@ ExpansionLandingPageMinimapButton:HookScript("OnShow", MinimapButtonE)
 ns.hook(ExpansionLandingPageMinimapButton, "UpdateIcon", MinimapButtonE)
 
 
---不显示位面ID的NPC
-local NoID={
---[]=true, --
-[181059]=true,  --波可波克：类型：Creature  NPCID：181059
-[25146]=true,   --佩奇：类型：Creature     NPCID：25146
-[62821]=true,   --秘法师鸟羽帽：类型：Creature     NPCID：62821
-[62822]=true,   --表弟慢热手：类型：Creature     NPCID：62822
-[142666]=true,  --收集者温塔：类型：Creature     NPCID：142666
-[142668]=true,  --商人马库：类型：Creature     NPCID：142668
+--不显示位面ID的NPC（位面ID 仅正式服有效）
+if WOW_PROJECT_ID == WOW_PROJECT_MAINLINE then
+	local NoID={
+	--[]=true, --
+	[181059]=true,  --波可波克：类型：Creature  NPCID：181059
+	[25146]=true,   --佩奇：类型：Creature     NPCID：25146
+	[62821]=true,   --秘法师鸟羽帽：类型：Creature     NPCID：62821
+	[62822]=true,   --表弟慢热手：类型：Creature     NPCID：62822
+	[142666]=true,  --收集者温塔：类型：Creature     NPCID：142666
+	[142668]=true,  --商人马库：类型：Creature     NPCID：142668
 
-}
-local idframe = CreateFrame("Frame","mapid",UIParent)
-idframe:RegisterEvent("UPDATE_MOUSEOVER_UNIT")
-idframe:RegisterEvent("ZONE_CHANGED_NEW_AREA")
-idframe:SetFrameStrata("BACKGROUND")
-local weimian = idframe:CreateFontString(nil, "ARTWORK")
-weimian:SetFont("fonts\\ARHei.ttf", 11, "OUTLINE")
-local maptop = MinimapCluster.BorderTop
-weimian:SetPoint("RIGHT",maptop,"RIGHT",0,0)
-idframe:SetScript("OnEvent", function(self,event,aaaa)
-    if event == "UPDATE_MOUSEOVER_UNIT" then
-        if issecretvalue(UnitGUID("mouseover")) then return end
-        local guid = UnitGUID("mouseover")
-        if not guid then return end
-        local types, _, _, _, zoneID, unitID = strsplit("-", guid)
-        local ids = tonumber(unitID)
-        if types == "Pet" then return end;
-        if zoneID == nil then return end;
-        if NoID[ids] then return end;
-        weimian:SetText("位面:"..zoneID)	
-    elseif event == "ZONE_CHANGED_NEW_AREA" then
-        weimian:SetText("")
-    end
-end)
+	}
+	local idframe = CreateFrame("Frame","mapid",UIParent)
+	idframe:RegisterEvent("UPDATE_MOUSEOVER_UNIT")
+	idframe:RegisterEvent("ZONE_CHANGED_NEW_AREA")
+	idframe:SetFrameStrata("BACKGROUND")
+	local weimian = idframe:CreateFontString(nil, "ARTWORK")
+	weimian:SetFont("fonts\\ARHei.ttf", 11, "OUTLINE")
+	local maptop = MinimapCluster.BorderTop
+	weimian:SetPoint("RIGHT",maptop,"RIGHT",0,0)
+	idframe:SetScript("OnEvent", function(self,event,aaaa)
+		if event == "UPDATE_MOUSEOVER_UNIT" then
+			if issecretvalue(UnitGUID("mouseover")) then return end
+			local guid = UnitGUID("mouseover")
+			if not guid then return end
+			local types, _, _, _, zoneID, unitID = strsplit("-", guid)
+			local ids = tonumber(unitID)
+			if types == "Pet" then return end;
+			if zoneID == nil then return end;
+			if NoID[ids] then return end;
+			weimian:SetText("位面:"..zoneID)
+		elseif event == "ZONE_CHANGED_NEW_AREA" then
+			weimian:SetText("")
+		end
+	end)
+end
 
 --大地图输入坐标https://bbs.nga.cn/read.php?tid=24183736&_fp=3
 -- 输入坐标标记位置
