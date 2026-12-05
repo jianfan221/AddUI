@@ -42,18 +42,12 @@ if WOW_PROJECT_ID == WOW_PROJECT_CAMELOT then
 
 	-- 谁列表：每行加一键私聊求跨位面按钮
 	local DEFAULT_WHISPER = "有空组个,求跨个位面,谢谢"
+	local whispered = {}  -- 已密语过的人，本次登录内不再显示按钮
 
 	local function GetWhisperText()
 		local text = AddUIDB and AddUIDB.whoWhisperText
 		if not text or text == "" then return DEFAULT_WHISPER end
 		return text
-	end
-
-	-- 自己当前所在区域（谁列表里的「区域」是子区域名，尘泥沼泽 → 奥卡兹岛）
-	local function GetMyZone()
-		local zone = GetSubZoneText()
-		if not zone or zone == "" then zone = GetZoneText() end
-		return zone
 	end
 
 	local function InitWhoRow(self, elementData)
@@ -65,7 +59,8 @@ if WOW_PROJECT_ID == WOW_PROJECT_CAMELOT then
 			btn:SetScript("OnClick", function(button)
 				if not button.whoName then return end
 				C_ChatInfo.SendChatMessage(GetWhisperText(), "WHISPER", nil, button.whoName)
-				-- 发完先藏起来，等下一次列表刷新（InitButton 重新调用）再出现
+				-- 记下来，之后刷新列表也不再对这个人生成按钮
+				whispered[button.whoName] = true
 				button:Hide()
 			end)
 			btn:SetScript("OnEnter", function(button)
@@ -80,15 +75,15 @@ if WOW_PROJECT_ID == WOW_PROJECT_CAMELOT then
 		end
 		local info = elementData.info
 		local whoName = info and info.fullName
-		-- 查询到的每一行都显示按钮（只排除自己）
+		-- 查询到的每一行都显示按钮（排除自己、已密语过的）
 		self.AddUIWhisper.whoName = whoName
-		self.AddUIWhisper:SetShown(whoName ~= nil and whoName ~= GetUnitName("player"))
+		self.AddUIWhisper:SetShown(whoName ~= nil and whoName ~= GetUnitName("player") and not whispered[whoName])
 	end
 
-	-- 打开谁列表时输入框默认填本区域
+	-- 打开谁列表时输入框默认填本区域（主区域名，如尘泥沼泽）
 	local function FillWhoZone()
 		if not WhoFrameEditBox then return end
-		local zone = GetMyZone()
+		local zone = GetZoneText()
 		if zone and zone ~= "" then
 			WhoFrameEditBox:SetText(zone)
 		end
