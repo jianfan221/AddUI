@@ -6,7 +6,9 @@ local function ClassRGB(unit)
 		Stylecolor = {r = 0.5, g = 0.5, b = 0.5}
 	elseif UnitIsPlayer(unit) then
 		local class = UnitClassBase(unit)
-		Stylecolor = C_ClassColor.GetClassColor(class)
+		if class then
+			Stylecolor = C_ClassColor.GetClassColor(class)
+		end
 	else
 		local reaction = UnitReaction(unit, "player")
 		if reaction then
