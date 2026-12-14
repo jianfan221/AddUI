@@ -51,6 +51,7 @@ local function StyleButton(button)
 end
 
 function ns.StyleButton(button)
+	if InCombatLockdown() then return end
 	if not CanStyleButtons() then return end
 	if button then
 		StyleButton(button)
@@ -87,6 +88,7 @@ end)
 
 --快捷键修改抄自nMainbar\ActionButtonSkin.lua
 local ActionBarActionButtonMixinHook_UpdateHotkeys = function(self, actionButtonType)
+	if InCombatLockdown() then return end
     local hotkey = self.HotKey
     local text = hotkey:GetText()
 
