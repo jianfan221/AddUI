@@ -27,7 +27,7 @@ end
 
 SetMove("CharacterFrame")				--角色
 SetMove("FriendsFrame")				--好友
---SetMove("SocialUIFrame")				--社交(12.1新好友)
+SetMove("SocialUIFrame", "Blizzard_SocialUI")	--社交(12.1新好友，懒加载包)
 SetMove("PVEFrame")					--地下城与PVP
 SetMove("ContainerFrameCombinedBags")	--背包
 SetMove("WorldMapFrame")				--大地图
@@ -40,6 +40,7 @@ SetMove("GuildBankFrame")				--公会银行
 SetMove("SpellBookFrame")				--技能书
 SetMove("TabardFrame")					--会徽
 SetMove("QuestFrame")					--任务
+SetMove("GossipFrame", "Blizzard_UIPanels_Game")	--对话（NPC 交谈）
 SetMove("ItemUpgradeFrame")			--物品升级
 SetMove("CooldownViewerSettings")		--冷却管理器设置界面
 
@@ -49,7 +50,6 @@ SetMove("CommunitiesFrame", "Blizzard_Communities")		--公会
 SetMove("ClassTalentFrame", "Blizzard_ClassTalentUI")		--天赋
 SetMove("AuctionHouseFrame", "Blizzard_AuctionHouseUI")	--拍卖行
 SetMove("ChallengesKeystoneFrame", "Blizzard_ChallengesUI")--大秘境
-SetMove("PlayerSpellsFrame", "Blizzard_PlayerSpells")		--法术书
 SetMove("ProfessionsCustomerOrdersFrame", "Blizzard_ProfessionsCustomerOrders")	--制造订单
 SetMove("ProfessionsBookFrame", "Blizzard_ProfessionsBook")	--专业书(K键)
 SetMove("AchievementFrame", "Blizzard_AchievementUI")		--成就
@@ -58,13 +58,24 @@ SetMove("EncounterJournal", "Blizzard_EncounterJournal")	--冒险指南
 SetMove("HousingDashboardFrame", "Blizzard_HousingDashboard")	--住宅信息板
 
 -- 无限服：寻求组队主框体（LFGParentFrame）可拖动
--- 包是懒加载，必须等加载完；子页 setAllPoints 铺满父框体又自己吃鼠标，关掉后空白处点击才能穿透到父框体
+-- 包是懒加载，必须等加载完
+-- ⚠️ 不要对子页框体下 setter（原来用 page:EnableMouse(false)）——那是对子页本体写值；
+-- 这里改成 HookScript（安全后置）把子页的按下/松手转给父框体拖动
 if WOW_PROJECT_ID == WOW_PROJECT_CAMELOT then
 	EventUtil.ContinueOnAddOnLoaded("Blizzard_GroupFinder_VanillaStyle", function()
-		for _, page in ipairs({LFGBrowseFrame, LFGListingFrame, LFGWhoListFrame}) do
-			if page then page:EnableMouse(false) end
-		end
+		local parentFrame = LFGParentFrame
+		if not parentFrame then return end
 		SetMove("LFGParentFrame")
+		for _, page in ipairs({LFGBrowseFrame, LFGListingFrame, LFGWhoListFrame}) do
+			if page then
+				page:HookScript("OnMouseDown", function(_, button)
+					if button == "LeftButton" then parentFrame:StartMoving() end
+				end)
+				page:HookScript("OnMouseUp", function(_, button)
+					if button == "LeftButton" then parentFrame:StopMovingOrSizing() end
+				end)
+			end
+		end
 	end)
 end
 
@@ -73,6 +84,39 @@ hooksecurefunc("ManageFramePositions", function()
 	local f = UIWidgetBelowMinimapContainerFrame
 	if f then f:ClearAllPoints(); f:SetPoint("TOP", UIParent, "TOP", 0, -5) end
 end)
+
+-- 战场对面扛旗者框体（暴雪复用的旧竞技场敌方框体 ArenaEnemyMatchFrame1~5，父容器 ArenaEnemyFramesContainer）
+-- 该容器继承 RightManagedFrameTemplate，由右侧托管框架 RightManagedFrameContainer 按 layoutIndex 自动排到屏幕最右
+-- 每次排版完把容器再往左推一点，避免压到右侧动作条 / 任务追踪（想调远近改这个值，负数往左）
+-- ⚠️ 它是受保护框体（内含 SecureUnitButtonTemplate 单位按钮）：受限期间（战斗/副本等）调 ClearAllPoints / SetPoint 会被
+-- ADDON_ACTION_BLOCKED 拦下 → 先用 CheckAllowProtectedFunctions 预检，不许改就挂起，等限制解除（ADDON_RESTRICTION_STATE_CHANGED → Inactive）自动补上
+local FLAG_FRAME_SHIFT_X = -350
+local flagFrameRetry
+
+local function MoveArenaEnemyFrames()
+	local f = ArenaEnemyFramesContainer
+	if not f or not f:IsShown() then return true end
+	local point, relativeTo, relativePoint, x, y = f:GetPoint(1)
+	if not point then return true end
+
+	local ok = C_RestrictedActions.CheckAllowProtectedFunctions(f, true) and pcall(function()
+		f:ClearAllPoints()
+		f:SetPoint(point, relativeTo, relativePoint, x + FLAG_FRAME_SHIFT_X, y)
+	end)
+
+	if not ok and not flagFrameRetry then
+		flagFrameRetry = EventRegistry:RegisterFrameEventAndCallbackWithHandle("ADDON_RESTRICTION_STATE_CHANGED", function(_, _, state)
+			if state ~= Enum.AddOnRestrictionState.Inactive then return end
+			if MoveArenaEnemyFrames() then
+				flagFrameRetry:Unregister()
+				flagFrameRetry = nil
+			end
+		end)
+	end
+	return ok
+end
+
+hooksecurefunc("ManageFramePositions", MoveArenaEnemyFrames)
 
 -- K键专业页面添加打开订单按钮
 EventUtil.ContinueOnAddOnLoaded("Blizzard_ProfessionsBook", function()
