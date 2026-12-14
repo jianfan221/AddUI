@@ -149,6 +149,7 @@ local function FillDeleteText(dialog)
     local editBox = dialog and dialog.GetEditBox and dialog:GetEditBox()
     if editBox then
         editBox:SetText(DELETE_STR)
+        editBox:ClearFocus()
     end
 end
 
