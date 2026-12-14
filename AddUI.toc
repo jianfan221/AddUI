@@ -23,7 +23,6 @@ Chat\ChatTab.lua
 Class\cancelAura.lua
 Class\SetMacro.lua
 Class\Shaman.lua
-Class\ShamanForever.lua
 Class\ActionBarIcon.lua
 Class\RogueAssassination.lua
 
@@ -85,5 +84,18 @@ UI\TipM+.lua
 UI\UnitFrames.lua
 UI\UnitMark.lua
 UI\vQuestmove.lua
+
+Forever\ChatFilter.lua
+Forever\Shaman.lua
+Forever\Mage1.lua
+Forever\Mage2.lua
+Forever\RollVotes.lua
+Forever\AutoRollConfirm.lua
+Forever\AllNeed.lua
+Forever\AutoCarrot.lua
+Forever\PaperDoll.lua
+Forever\LFG.lua
+Forever\FlightTime.lua
+Forever\DamageReset.lua
 
 
