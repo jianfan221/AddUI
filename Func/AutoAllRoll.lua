@@ -1,4 +1,7 @@
-﻿local _,ns = ...
+﻿-- 装备一键选择器：ROLL 装备时一键需求/贪婪/放弃（仅正式服）
+local _,ns = ...
+
+if WOW_PROJECT_ID ~= WOW_PROJECT_MAINLINE then return end
 
 --0放弃,1需求,2贪婪,3分解,4幻化
 -- 创建主框体
