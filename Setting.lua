@@ -106,7 +106,9 @@ ns.AddTab("其他", function()
 	ns.AddCheck("自动修理", "打开商人时自动修理装备,优先使用公会修理", "repair")
 	ns.AddCheck("快速拾取", "增加拾取速度", "sq")
 	ns.AddCheck("密语自动邀请", "别人密你123或者.组.会自动邀请,支持战网密语", "zu")
-	ns.AddCheck("装备一键选择器", "一键需求/贪婪/放弃全部装备", "autoloot")
+	if WOW_PROJECT_ID == WOW_PROJECT_MAINLINE then
+		ns.AddCheck("装备一键选择器", "一键需求/贪婪/放弃全部装备", "autoloot")
+	end
 	
 	ns.AddCheck("聊天框战斗战复计时器", "聊天框右上角战斗战复计时器,战复在编辑模式拖动", "chatCombatTimer")
 	ns.AddCheck("打断记录", "小队打断记录,只记录打断成功的人,持续20秒,编辑模式拖动位置", "interrupt")
@@ -124,6 +126,26 @@ ns.AddTab("其他", function()
 	ns.AddCheck("钓鱼音效增强", "钓鱼时将音效音量临时提升至100%，结束后恢复", "fishingSound", function()
 		if ns.UpdateFishingSounds then ns.UpdateFishingSounds() end
 	end)
+
+	if WOW_PROJECT_ID == WOW_PROJECT_CAMELOT then
+		ns.AddSection("坐骑饰品")
+		ns.AddCheck("上坐骑自动换速度装", "上坐骑换速度装,下坐骑换回原装备,战斗中脱战后处理\n饰品:胡萝卜固定14号,沙漠玫瑰固定13号;手套:附魔 #930;鞋子:附魔 #464\n不会自动穿未绑定的装绑装备", "mountTrinket", function()
+			if ns.UpdateMountTrinket then ns.UpdateMountTrinket() end
+		end)
+
+		ns.AddSection("组队拾取")
+		ns.AddCheck("ROLL投票人数", "组队ROLL时在需求/贪婪/放弃按钮上显示已投人数,悬停显示具体名字", "rollVotes")
+		ns.AddCheck("自动确认ROLL绑定", "需求/贪婪拾取绑定物品时不再弹「拾取后会绑定」确认框,直接确认", "rollAutoConfirm")
+		ns.AddCheck("全需模式", "进入5人本时询问是否全需队\n点「是」则自动需求所有掉落,屏幕顶部出现「退出全需」按钮\n离开5人本自动关闭", "allNeedGroup", function()
+			if ns.RefreshAllNeed then ns.RefreshAllNeed(true) end
+		end)
+
+		ns.AddSection("飞行")
+		ns.AddCheck("飞行地图显示飞行时间", "飞行地图悬停飞行点显示到达时间\n飞过一次后按实测时长显示,未飞过的按航程估算", "flightTimeMap")
+		ns.AddCheck("飞行中显示倒计时", "飞行途中屏幕上方显示到达目的地倒计时进度条", "flightTimeBar", function()
+			if ns.RefreshFlightBar then ns.RefreshFlightBar() end
+		end)
+	end
 
 end)
 
