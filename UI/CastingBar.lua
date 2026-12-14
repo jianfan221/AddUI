@@ -10,7 +10,10 @@ local stageColors = {
 	{r=0.5, g=0.0, b=1.0}, --紫色变粉
 	{r=0.5, g=1.0, b=0.1}, --青绿变黄
 }
-
+-- 暴雪会在「非 UNITFRAME 风格」（SetLook）或「法术不可打断」时调 UpdateIconShown 隐藏图标；
+-- 这些隐藏全部发生在施法条自己的 OnEvent 处理链里（HandleCastStart / UpdateInterruptibleState），
+-- 所以用 HookScript("OnEvent") 后置补 Show 即可覆盖（HookScript 不污染框体；
+-- 不能覆写 ShouldIconBeShown，那是往暴雪框体写方法字段，会把框体 taint）
 local function OnCastingEvent(event, castunit)
 	if not AddUIDB.cast then return end
 	if castunit ~= "player"  then return end	--判断是不是自己的施法条
@@ -24,7 +27,6 @@ local function OnCastingEvent(event, castunit)
 	PlayerCastingBarFrame.Border:SetTexture(nil)	--施法条边框
 	PlayerCastingBarFrame.Border:Hide()
 	PlayerCastingBarFrame.BorderMask:SetTexture(nil)--闪光尾巴
-	PlayerCastingBarFrame.Icon:Show()
 	PlayerCastingBarFrame.Icon:ClearAllPoints()
 	PlayerCastingBarFrame.Icon:Show()--施法条图标显示
 	PlayerCastingBarFrame.Icon:SetSize(AddUIDB.castHeight, AddUIDB.castHeight)--施法条图标大小
@@ -83,6 +85,13 @@ ns.event('UNIT_SPELLCAST_START', OnCastingEvent)	--读条
 PlayerCastingBarFrame:HookScript("OnShow", function(self)
 	OnCastingEvent(nil, 'player')
 end)
+-- 图标常显：每条施法事件处理完后补一次 Show，覆盖暴雪的全部隐藏时机
+--（施法开始 / 可打断状态变化 / 进世界重绑单位；SetLook 那种风格切换会在下一次施法时自动恢复）
+local function ShowCastIcon(self)
+	if not AddUIDB.cast then return end
+	if self.Icon then self.Icon:Show() end
+end
+PlayerCastingBarFrame:HookScript("OnEvent", ShowCastIcon)
 
 local function HideAnims(self)
 	if not AddUIDB.cast then return end
