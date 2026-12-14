@@ -2,7 +2,7 @@ local AddonName, ns = ...
 
 ns.tips("拍卖行购买可一键补满一组")
 
---只有药水 / 其它两个子分类按真实堆叠补满一组, 其余消耗品一律按 20
+--只有药水 / 其它两个子分类按真实堆叠补满一组, 其余消耗品按 20 (一组不足 20 则按一组)
 local FULL_STACK_SUBCLASSES = {
 	[Enum.ItemConsumableSubclass.Potion] = true,
 	[Enum.ItemConsumableSubclass.Other] = true,
@@ -43,7 +43,7 @@ local function GetOwnedCount(itemID)
 	return count
 end
 
---一组的大小: 药水/其它按真实堆叠, 其余消耗品固定 20
+--一组的大小: 药水/其它按真实堆叠, 其余消耗品按 20 (一组不足 20 则按一组)
 --非消耗品、不可堆叠的物品返回 nil(不显示按钮)
 local function GetGroupSize(itemID)
 	local _, _, _, _, _, classID, subClassID = C_Item.GetItemInfoInstant(itemID)
@@ -57,6 +57,9 @@ local function GetGroupSize(itemID)
 	end
 
 	if subClassID and not ns.MM(subClassID) and FULL_STACK_SUBCLASSES[subClassID] then
+		return maxStack
+	end
+	if maxStack < OTHER_STACK then
 		return maxStack
 	end
 	return OTHER_STACK
