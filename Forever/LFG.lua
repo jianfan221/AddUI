@@ -1,0 +1,209 @@
+local _, ns = ...
+
+-- 无限服（Camelot）寻求组队：在游戏风格后面显示队伍备注（正式服同类做法见 Func/LFG.lua 的 LFGList 部分）
+if WOW_PROJECT_ID ~= WOW_PROJECT_CAMELOT then return end
+
+local DELISTED_COLOR = CreateColor(0.3, 0.3, 0.3)
+local NORMAL_COLOR = CreateColor(0.9, 0.9, 0.9)
+
+local commentTexts = setmetatable({}, {__mode = "k"})
+local messageBoxes = setmetatable({}, {__mode = "k"})
+local whisperButtons = setmetatable({}, {__mode = "k"})
+local leaveButtons = setmetatable({}, {__mode = "k"})
+
+local function ShowComment(entry)
+	local label = entry.PlaystyleLabel
+	if not label then return end
+	local info = entry.resultID and C_LFGList.GetSearchResultInfo(entry.resultID)
+	local comment = info and info.comment
+	-- 受限时 comment 是秘密值：只能和 nil 比较，不能 `comment or ""`
+	if comment == nil then comment = "" end
+	local text = commentTexts[entry]
+	if not text then
+		text = entry:CreateFontString(nil, "ARTWORK")
+		text:SetFont(STANDARD_TEXT_FONT, 15, "OUTLINE")
+		text:SetWordWrap(false)
+		commentTexts[entry] = text
+	end
+	text:ClearAllPoints()
+	-- 有游戏风格时贴在其右边；没有时直接占用游戏风格原来的位置
+	local playstyle = label:GetText()
+	if playstyle and playstyle ~= "" then
+		text:SetPoint("LEFT", label, "RIGHT", 4, 0)
+	else
+		text:SetPoint("TOPLEFT", label, "TOPLEFT")
+	end
+	text:SetText(comment)
+	if info then
+		text:SetVertexColorFromBoolean(info.isDelisted, DELISTED_COLOR, NORMAL_COLOR)
+	else
+		text:SetVertexColor(1, 1, 1)
+	end
+end
+
+local function HookComment()
+	ns.hook("LFGBrowseSearchEntry_Update", ShowComment)
+end
+
+-- 输入框为主；点“发送信息”时：有内容直接密语，没内容则维持暴雪原行为（打开私聊窗口）
+local function AddMessageBox()
+	local frame = LFGBrowseFrame
+	if not frame or not frame.SendMessageButton or messageBoxes[frame] then return end
+	local sendBtn, inviteBtn = frame.SendMessageButton, frame.GroupInviteButton
+	local box = CreateFrame("EditBox", "AddUILFGMessageBox", frame, "InputBoxTemplate")
+	box:SetHeight(20)
+	box:SetPoint("LEFT", sendBtn, "RIGHT", 8, 0)
+	box:SetPoint("RIGHT", inviteBtn, "LEFT", -8, 0)
+	box:SetAutoFocus(false)
+	box:SetMaxLetters(120)
+	box:SetText(AddUIDB.lfgMessageText or "")
+	box:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+	-- 回车只是确认输入内容并退出编辑，发送只由按钮触发
+	box:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+	box:SetScript("OnTextChanged", function(self, userInput)
+		if userInput and AddUIDB then AddUIDB.lfgMessageText = self:GetText() end
+	end)
+	messageBoxes[frame] = box
+	-- “发送信息”：输入框有内容 → 直接密语；为空 → 保持暴雪原样，打开私聊窗口
+	sendBtn:SetScript("OnClick", function()
+		local selected = frame.selectionBehavior and frame.selectionBehavior:GetSelectedElementData()[1]
+		local info = selected and C_LFGList.GetSearchResultInfo(selected.data.resultID)
+		local leaderName = info and info.leaderName
+		-- 受限时 leaderName 是秘密值：只能和 nil 比较
+		if leaderName == nil then return end
+		local text = box:GetText()
+		if not text or text == "" then
+			ChatFrameUtil.SendTell(leaderName)
+			return
+		end
+		C_ChatInfo.SendChatMessage(text, "WHISPER", nil, leaderName)
+	end)
+end
+
+local function HookVanillaLFG()
+	if ns.vanillaLFGHooked or not LFGBrowseSearchEntry_Update then return end
+	ns.vanillaLFGHooked = true
+	HookComment()
+	AddMessageBox()
+end
+
+-- 谁列表：每行加一键私聊求跨位面按钮
+local DEFAULT_WHISPER = "有空组个,求跨个位面,谢谢"
+local whispered = {}  -- 已密语过的人，本次登录内不再显示按钮
+
+local function GetWhisperText()
+	local text = AddUIDB and AddUIDB.whoWhisperText
+	if not text or text == "" then return DEFAULT_WHISPER end
+	return text
+end
+
+local function InitWhoRow(self, elementData)
+	local btn = whisperButtons[self]
+	if not btn then
+		btn = CreateFrame("Button", nil, self, "UIPanelButtonTemplate")
+		btn:SetSize(60, 22)
+		btn:SetPoint("TOPRIGHT", self, "TOPRIGHT", -80, -23)
+		btn:SetText("密语")
+		btn:SetScript("OnClick", function(button)
+			if not button.whoName then return end
+			C_ChatInfo.SendChatMessage(GetWhisperText(), "WHISPER", nil, button.whoName)
+			-- 记下来，之后刷新列表也不再对这个人生成按钮
+			whispered[button.whoName] = true
+			button:Hide()
+		end)
+		btn:SetScript("OnEnter", function(button)
+			if not button.whoName then return end
+			GameTooltip:SetOwner(button, "ANCHOR_RIGHT")
+			GameTooltip:SetText("私聊 " .. button.whoName)
+			GameTooltip:AddLine(GetWhisperText(), 1, 1, 1)
+			GameTooltip:Show()
+		end)
+		btn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+		whisperButtons[self] = btn
+	end
+	local info = elementData.info
+	local whoName = info and info.fullName
+	-- 查询到的每一行都显示按钮（排除自己、已密语过的）；名字若是秘密值则无法比较，直接不显示
+	btn.whoName = whoName
+	btn:SetShown(whoName ~= nil and not issecretvalue(whoName) and whoName ~= GetUnitName("player") and not whispered[whoName])
+end
+
+-- 打开谁列表时输入框默认填本区域（主区域名，如尘泥沼泽）
+local function FillWhoZone()
+	if not WhoFrameEditBox then return end
+	local zone = GetZoneText()
+	if zone and zone ~= "" then
+		WhoFrameEditBox:SetText(zone)
+	end
+end
+
+local function HookWhoList()
+	if ns.whoListHooked or not LFGWhoListButtonMixin or not LFGWhoListFrame then return end
+	ns.whoListHooked = true
+	ns.hook(LFGWhoListButtonMixin, "InitButton", InitWhoRow)
+	-- 帧的 OnShow 是注册到 C 侧的回调，hooksecurefunc 改字段无效，必须 HookScript
+	LFGWhoListFrame:HookScript("OnShow", FillWhoZone)
+	-- 关面板时本来就停在这一页的话子页不会重新 OnShow，这里兜一层
+	if LFGParentFrame then
+		LFGParentFrame:HookScript("OnShow", FillWhoZone)
+	end
+	-- 窗口底部：密语内容编辑框（改完立即写入 DB，点按钮时读 DB）
+	local eb = CreateFrame("EditBox", "AddUIWhoWhisperBox", LFGWhoListFrame, "InputBoxTemplate")
+	eb:SetHeight(20)
+	eb:SetPoint("BOTTOMLEFT", LFGWhoListFrame, "BOTTOMLEFT", 84, 10)
+	eb:SetPoint("RIGHT", LFGWhoListFrame, "RIGHT", -110, 0)
+	eb:SetAutoFocus(false)
+	eb:SetMaxLetters(120)
+	eb:SetText(GetWhisperText())
+	eb:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+	eb:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+	eb:SetScript("OnTextChanged", function(self, userInput)
+		if not userInput or not AddUIDB then return end
+		AddUIDB.whoWhisperText = self:GetText()
+	end)
+	eb:SetScript("OnEnter", function(self)
+		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+		GameTooltip:SetText("点“密语”按钮时发送这段话，可直接修改")
+		GameTooltip:Show()
+	end)
+	eb:SetScript("OnLeave", function() GameTooltip:Hide() end)
+	local title = LFGWhoListFrame:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+	title:SetPoint("RIGHT", eb, "LEFT", -6, 0)
+	title:SetText("密语内容")
+	-- 人数统计挪到右下，给底部的密语框让位
+	if LFGWhoListFrame.WhoFrameTotals then
+		LFGWhoListFrame.WhoFrameTotals:ClearAllPoints()
+		LFGWhoListFrame.WhoFrameTotals:SetPoint("BOTTOMRIGHT", LFGWhoListFrame, "BOTTOMRIGHT", -14, 12)
+	end
+end
+
+-- 寻求组队三个分页标题栏左侧各加“退队”按钮（角色图标与标题之间）
+local function AddLeaveButton()
+	-- 用 pairs：某个全局还没定义时 ipairs 会提前中断
+	for _, page in pairs({LFGListingFrame, LFGBrowseFrame, LFGWhoListFrame}) do
+		if page and page.TitleContainer and not leaveButtons[page] then
+			local btn = CreateFrame("Button", nil, page.TitleContainer, "UIPanelButtonTemplate")
+			btn:SetSize(50, 20)
+			btn:SetText("退队")
+			btn:SetPoint("LEFT", page.TitleContainer, "LEFT", 0, 0)
+			btn:SetScript("OnClick", function()
+				if IsInGroup() then
+					UIErrorsFrame:AddExternalWarningMessage(ERR_LEFT_GROUP_YOU)
+				end
+				C_PartyInfo.LeaveParty()
+			end)
+			leaveButtons[page] = btn
+		end
+	end
+end
+
+ns.event("ADDON_LOADED", function(event, addon)
+	if addon == "Blizzard_GroupFinder_VanillaStyle" then
+		HookVanillaLFG()
+		HookWhoList()
+		AddLeaveButton()
+	end
+end)
+HookVanillaLFG()
+HookWhoList()
+AddLeaveButton()
