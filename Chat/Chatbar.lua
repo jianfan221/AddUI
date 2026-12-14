@@ -91,10 +91,15 @@ local function EnableWorldChannel()
 		shown = ChatFrame_ContainsChannel(frame, name)
 	end
 	if shown then return end
+	-- ⚠️ 必须经 securecallfunction 让暴雪自己的 AddChannel 在安全上下文执行。
+	-- 直接在插件里调 frame:AddChannel() 会把插件污染写进 frame.channelList，
+	-- 之后暴雪处理频道消息时读到该值，执行上下文变成「被 AddUI 污染」，
+	-- ChatHistory_GetAccessID 索引自家的（已被秘密值标记的）表就报
+	-- "attempted to index a table that cannot be accessed while tainted"
 	if frame.AddChannel then
-		frame:AddChannel(name)
+		securecallfunction(frame.AddChannel, frame, name)
 	elseif ChatFrame_AddChannel then
-		ChatFrame_AddChannel(frame, name)
+		securecallfunction(ChatFrame_AddChannel, frame, name)
 	else
 		AddChatWindowChannel(frame:GetID(), name)
 	end
