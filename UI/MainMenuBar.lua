@@ -71,15 +71,17 @@ end)
 --经验条
 StatusTrackingBarManager:SetScale(.73)
 
---队伍查找器
-QueueStatusButton:ClearAllPoints()
-QueueStatusButton:SetPoint("TOPRIGHT", Minimap,"BOTTOMLEFT", -5, 10)
--- 暴雪的 UpdatePosition 在微菜单布局变化/编辑模式退出时触发，hook 它来保持位置(无限服没有这个函数)
-if QueueStatusButton.UpdatePosition then
-	ns.hook(QueueStatusButton, "UpdatePosition", function()
-		QueueStatusButton:ClearAllPoints()
-		QueueStatusButton:SetPoint("TOPRIGHT", Minimap,"BOTTOMLEFT", -5, 10)
-	end)
+--队伍查找器（那个眼睛按钮）
+local function UpdateQueueStatusPoint()
+	QueueStatusButton:ClearAllPoints()
+	QueueStatusButton:SetPoint("TOPRIGHT", Minimap,"BOTTOMLEFT", -5, 10)
+end
+UpdateQueueStatusPoint()
+-- 重设锚点的是 UpdateDefaultAnchor：编辑模式退出、微菜单布局变化、小地图缩放变化都会走它，
+-- 而且 IsInDefaultPosition() 只看编辑模式存档（我们改锚点不影响它）→ 每次都会 ClearAllPoints 把按钮搬回默认位置
+-- ⚠️ 原来 hook 的 UpdatePosition 是 QueueStatusFrame（鼠标悬停提示框）的方法，不是这个按钮的，hook 它没用
+if QueueStatusButton.UpdateDefaultAnchor then
+	ns.hook(QueueStatusButton, "UpdateDefaultAnchor", UpdateQueueStatusPoint)
 end
 
 
