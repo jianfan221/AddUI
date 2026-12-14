@@ -1,0 +1,54 @@
+-- 无限服（Camelot / 永恒服）专属：屏蔽短时间内同一玩家重复的刷屏（跨频道）
+-- 只影响聊天框显示，其他插件注册的 CHAT_MSG_* 事件照常收到
+if WOW_PROJECT_ID ~= WOW_PROJECT_CAMELOT then return end
+
+local WINDOW = 66 -- 秒：同一句在这段时间内只放行一次
+local PREFIX_BYTES = 24 -- 只比前 24 字节（≈ 8 个汉字 / 24 个英文字符），改尾巴规避重复检测的刷屏也能拦
+
+-- 综合 / 交易 / 大脚世界频道 都是 CHAT_MSG_CHANNEL，一次注册全包；SAY（说）不拦
+local eventList = {
+	"CHAT_MSG_CHANNEL",
+	"CHAT_MSG_YELL",
+}
+
+-- 过滤回调是 per-chatframe 的（同一条消息每个聊天框各过一遍），
+-- 状态必须按聊天框分开存，否则第二个聊天框会把本该正常显示的这条也吞掉
+local state = setmetatable({}, { __mode = "k" }) -- [chatFrame] = { [去重键] = 上次时间 }
+
+-- 不走 ns.MM：AddUI-API 里的 ns.MM 没对 issecretvalue 做 nil 保护，无限服上没有这个函数
+local function IsSecret(value)
+	return issecretvalue ~= nil and issecretvalue(value) == true
+end
+
+local calls = 0 -- 定时清理过期记录，避免长期在线越积越多
+
+local function Filter(chatFrame, event, text, sender)
+	if type(text) ~= "string" or type(sender) ~= "string" then return end
+	if IsSecret(text) or IsSecret(sender) then return end -- 秘密值不能比较（无限服本来也没有）
+	if sender == UnitName("player") then return end -- 自己说的话不拦
+	local cache = state[chatFrame]
+	if not cache then
+		cache = {}
+		state[chatFrame] = cache
+	end
+	-- 同一玩家 + 前 24 字节前缀相同：不分频道（综合/交易/世界/喊话互通），不同玩家互不影响
+	local key = sender .. "|" .. strsub(text, 1, PREFIX_BYTES)
+	local now = GetTime()
+	if cache[key] and now - cache[key] < WINDOW then
+		return true -- 第一返回值为 true = 整条消息丢弃
+	end
+	cache[key] = now
+
+	calls = calls + 1
+	if calls % 500 == 0 then
+		for _, c in pairs(state) do
+			for k, t in pairs(c) do
+				if now - t >= WINDOW then c[k] = nil end
+			end
+		end
+	end
+end
+
+for _, event in ipairs(eventList) do
+	ChatFrameUtil.AddMessageEventFilter(event, Filter)
+end
