@@ -7,14 +7,45 @@ local DELISTED_COLOR = CreateColor(0.3, 0.3, 0.3)
 local NORMAL_COLOR = CreateColor(0.9, 0.9, 0.9)
 
 local commentTexts = setmetatable({}, {__mode = "k"})
+local ageTexts = setmetatable({}, {__mode = "k"})
 local messageBoxes = setmetatable({}, {__mode = "k"})
 local whisperButtons = setmetatable({}, {__mode = "k"})
 local leaveButtons = setmetatable({}, {__mode = "k"})
 
+-- age = 距发布已过去的秒数（越大越旧）
+local function FormatAge(age)
+	if type(age) ~= "number" then return "" end
+	if age > 1e9 then age = GetServerTime() - age end   -- 万一给的是时间戳
+	if age < 0 then age = 0 end
+	if age < 60 then return string.format("%d秒前", age) end
+	if age < 3600 then return string.format("%d分钟前", math.floor(age / 60)) end
+	if age < 86400 then return string.format("%d小时前", math.floor(age / 3600)) end
+	return string.format("%d天前", math.floor(age / 86400))
+end
+
 local function ShowComment(entry)
+	local info = entry.resultID and C_LFGList.GetSearchResultInfo(entry.resultID)
+
+	-- 右下角：发布时间（受限时 age 是秘密值，读不出就留空）
+	local ageText = ageTexts[entry]
+	if not ageText then
+		ageText = entry:CreateFontString(nil, "ARTWORK")
+		ageText:SetFont(STANDARD_TEXT_FONT, 12, "OUTLINE")
+		ageText:SetPoint("BOTTOMRIGHT", entry, "BOTTOMRIGHT", -8, 8)
+		ageText:SetTextColor(0.7, 0.7, 0.7)
+		ageTexts[entry] = ageText
+	end
+	local age = info and info.age
+	if age ~= nil and not (type(issecretvalue) == "function" and issecretvalue(age)) then
+		ageText:SetText(FormatAge(age))
+	else
+		ageText:SetText("")
+	end
+
 	local label = entry.PlaystyleLabel
 	if not label then return end
-	local info = entry.resultID and C_LFGList.GetSearchResultInfo(entry.resultID)
+	-- 不要暴雪的游戏风格文本（“仅限专家”/“认真娱乐”…），备注直接占它的位置
+	label:SetText("")
 	local comment = info and info.comment
 	-- 受限时 comment 是秘密值：只能和 nil 比较，不能 `comment or ""`
 	if comment == nil then comment = "" end
@@ -26,13 +57,7 @@ local function ShowComment(entry)
 		commentTexts[entry] = text
 	end
 	text:ClearAllPoints()
-	-- 有游戏风格时贴在其右边；没有时直接占用游戏风格原来的位置
-	local playstyle = label:GetText()
-	if playstyle and playstyle ~= "" then
-		text:SetPoint("LEFT", label, "RIGHT", 4, 0)
-	else
-		text:SetPoint("TOPLEFT", label, "TOPLEFT")
-	end
+	text:SetPoint("TOPLEFT", label, "TOPLEFT")
 	text:SetText(comment)
 	if info then
 		text:SetVertexColorFromBoolean(info.isDelisted, DELISTED_COLOR, NORMAL_COLOR)
