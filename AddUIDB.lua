@@ -100,6 +100,7 @@ ns.Defaults = {
 
 	-- ═══════ 职业 ═══════
 	mageCountdown = true, -- 奥术涌动倒数提醒(法师)
+	magePortalBtn = true, -- 无限服法师背包旁传送/传送门按钮
 	shamanCountdown = true, -- 萨满技能倒数提醒
 	shamanGuardianCountdown = true, -- 萨满自然守护者冷却倒数
 	shamanThunderClaw = true, -- 萨满雷霆之爪图标（依赖自然守护者）

@@ -47,6 +47,11 @@ local function SpellTexture(spellID)
 	return (C_Spell and C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(spellID)) or GetSpellTexture(spellID) or 134400	--134400 = 问号图标
 end
 
+--开关：AddUIDB.magePortalBtn（设置界面 → 职业 → 法师，默认开）
+local function IsEnabled()
+	return AddUIDB and AddUIDB.magePortalBtn
+end
+
 --只给已学会的法术建图标（没学会的不建，学会后由 SPELLS_CHANGED 补上）
 local function BuildButtons()
 	if not panel or InCombatLockdown() then return end
@@ -147,6 +152,10 @@ end
 local function SyncPanel()
 	if not panel then return end
 	if InCombatLockdown() then return end	--受保护框体战斗中不能显隐/移动，战斗由状态驱动隐藏
+	if not IsEnabled() then
+		panel:Hide()
+		return
+	end
 	local bagFrame = GetShownBagFrame()
 	if bagFrame then
 		PlacePanel(bagFrame)
@@ -158,6 +167,7 @@ end
 
 local function BuildPanel()
 	if panel or InCombatLockdown() then return end	--战斗中开背包本来就受限，不用管
+	if not IsEnabled() then return end
 	local bagFrame = GetShownBagFrame()
 	local rows = GetRows()
 	if not bagFrame or not rows then return end
@@ -184,6 +194,13 @@ end
 --学新法术/升级后补建新学会的图标
 local function Refresh()
 	BuildButtons()
+end
+
+--设置开关变化后立刻建面板/显隐
+ns.MagePortalRefresh = function()
+	if InCombatLockdown() then return end
+	BuildPanel()
+	SyncPanel()
 end
 
 ns.event("BAG_OPEN", function()

@@ -78,6 +78,9 @@ ns.AddTab("职业", function()
 	if WOW_PROJECT_ID == WOW_PROJECT_MAINLINE then
 		ns.AddCheck("取消操控按钮", "BUFF栏左侧取消操控时间的按钮", "cancelAuraBtn")
 	end
+	if WOW_PROJECT_ID == WOW_PROJECT_CAMELOT then
+		ns.AddCheck("传送按钮", "无限服专用:背包左上角外侧显示传送/传送门按钮", "magePortalBtn", ns.MagePortalRefresh)
+	end
 	ns.AddSection("萨满")
 	ns.AddCheck("升腾倒数", "萨满升腾结束提前4秒声音提醒", "shamanCountdown")
 	ns.AddCheck("自然守护者冷却", "小队在队伍旁,团队在编辑模式调位置", "shamanGuardianCountdown")
