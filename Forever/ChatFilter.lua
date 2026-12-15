@@ -22,10 +22,12 @@ end
 
 local calls = 0 -- 定时清理过期记录，避免长期在线越积越多
 
-local function Filter(chatFrame, event, text, sender)
+local function Filter(chatFrame, event, ...)
+	local text, sender, guid = select(1, ...), select(2, ...), select(12, ...)
 	if type(text) ~= "string" or type(sender) ~= "string" then return end
 	if IsSecret(text) or IsSecret(sender) then return end -- 秘密值不能比较（无限服本来也没有）
-	if sender == UnitName("player") then return end -- 自己说的话不拦
+	-- 自己说的话不拦：按 GUID 判断（跨服名字带 "-服务器"、重名都不受影响）；拿不到 GUID 就按"不是自己"处理
+	if UnitGUID and not IsSecret(guid) and guid and guid ~= "" and guid == UnitGUID("player") then return end
 	local cache = state[chatFrame]
 	if not cache then
 		cache = {}
