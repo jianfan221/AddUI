@@ -1,0 +1,188 @@
+local _, ns = ...
+
+-- 无限服：寻求组队列表排序（单独文件）
+-- 顺序：自己发布的置顶 → 不在队伍时队伍优先 / 在队伍时个人优先 → 同段内最新发布在前
+-- 做法：hooksecurefunc 后置钩子挂在 LFGBrowseUtil_SortSearchResults 上（暴雪先按原生规则排完，我们再排）
+--
+-- ⚠️ 不能直接写 _G.LFGBrowseUtil_SortSearchResults（接管 / 还原都不行）：
+--   被插件写过的全局变量会染脏，战斗中暴雪通过它调用原版排序时整个执行都算 tainted by 'AddUI'，
+--   SortCB(:1362) 一比较秘密值 hasSelf 就报错。
+--   （hooksecurefunc 是引擎做的安全包装，暴雪调它时原版排序仍是干净的——所以只能用 hooksecurefunc。）
+-- ⚠️ 无限服实测：只有**战斗中**才会返回秘密值（副本里非战斗状态是明文）。
+--   所以战斗中直接 return：不读任何字段、不写 results，列表保持暴雪原生顺序。
+--   ⚠️ 但只要钩子被暴雪在链上调用过一次，紧跟的 UpdateResults 就会判 tainted（:209/:373），
+--   所以浏览框的刷新事件在战斗中注销，脱战再注册回来（见文末）。
+if WOW_PROJECT_ID ~= WOW_PROJECT_CAMELOT then return end
+
+-- ⚠️ 用事件维护的标志，不要读 InCombatLockdown()：
+--   InCombatLockdown() 会滞后于 PLAYER_REGEN_DISABLED（BuffReminders/GameContext.lua:7 同结论）。
+--   若 addon 在战斗中被按需加载，那一刻 InCombatLockdown() 可能还是 false → 会把事件注册上。
+local inCombat = InCombatLockdown()
+local inEncounter = false
+local inPvP = false
+
+-- 战场（pvp/arena）里秘密值整局都生效，不一定在战斗中
+local function UpdatePvPState()
+	local inInstance, instanceType = IsInInstance()
+	inPvP = inInstance and (instanceType == "pvp" or instanceType == "arena") and true or false
+end
+UpdatePvPState()
+
+-- 秘密值生效条件：遭遇战 / 挑战模式 / PvP 限制生效 —— 所以遭遇战、战场也算
+local function IsRestricted()
+	return inCombat or inEncounter or inPvP
+end
+
+local function Plain(v)
+	if v ~= nil and type(issecretvalue) == "function" and issecretvalue(v) == true then
+		return nil
+	end
+	return v
+end
+
+local function SortResults(results)
+	-- 战斗中不碰：秘密值阶段连读带写都不做，保持暴雪原生顺序
+	if IsRestricted() or InCombatLockdown() then return end
+
+	if type(results) ~= "table" or #results < 2 then return end
+
+	local inGroup = IsInGroup()
+	local rows = {}
+	for i = 1, #results do
+		local id = results[i]
+		if type(id) ~= "number" then return end
+		local ok, info = pcall(C_LFGList.GetSearchResultInfo, id)
+		if not ok or type(info) ~= "table" then return end
+
+		local hasSelf = Plain(info.hasSelf)
+		local numMembers = Plain(info.numMembers)
+		local age = Plain(info.age)
+		if hasSelf == nil or type(numMembers) ~= "number" or type(age) ~= "number" then return end
+
+		rows[i] = {id = id, index = i, self = hasSelf == true, solo = numMembers == 1, age = age}
+	end
+
+	table.sort(rows, function(a, b)
+		-- 1. 自己发布的队伍始终最前
+		if a.self ~= b.self then return a.self end
+		-- 2. 在队伍时个人优先，不在队伍时队伍优先
+		if a.solo ~= b.solo then
+			if inGroup then return a.solo end
+			return not a.solo
+		end
+		-- 3. 同段内 age 越小越新
+		if a.age ~= b.age then return a.age < b.age end
+		return a.index < b.index
+	end)
+
+	for i = 1, #rows do results[i] = rows[i].id end
+end
+
+local function Install()
+	if type(LFGBrowseUtil_SortSearchResults) ~= "function" then return end
+	if not ns.lfgSortHooked then
+		ns.lfgSortHooked = true
+		hooksecurefunc("LFGBrowseUtil_SortSearchResults", SortResults)
+	end
+	-- 受限期间新建的行（ScrollBox 虚拟列表）也要注销它自己的刷新事件
+	local box = LFGBrowseFrame and LFGBrowseFrame.ScrollBox
+	if box and not ns.lfgRowEventHooked then
+		ns.lfgRowEventHooked = true
+		box:RegisterCallback("OnInitializedFrame", function(_, row)
+			if IsRestricted() and row and row.UnregisterEvent then
+				row:UnregisterEvent("LFG_LIST_SEARCH_RESULT_UPDATED")
+			end
+		end, box)
+	end
+end
+
+-- 受限（战斗/遭遇战/战场）时面板能开但列表为空（见 UpdateRefresh），不再挡入口
+-- 只在「不在战斗」时，才让浏览框收"刷新列表"类事件：
+--   战斗中会返回秘密值，绝不能走 UpdateResultList（钩子卸不掉，一走就会让后续 UpdateResults 判 tainted）。
+--   战斗中额外 ClearSearchResults()：面板若在战斗里打开（OnShow → UpdateResultList），
+--   totalResults == 0 直接走"NoResults"分支，不比较秘密值。
+local REFRESH_EVENTS = {
+	"LFG_LIST_SEARCH_RESULTS_RECEIVED",
+	"LFG_LIST_SEARCH_FAILED",
+	"LFG_LIST_SHOW_SEARCH",
+	"REPORT_PLAYER_RESULT",
+}
+
+local function UpdateRefresh(combat)
+	local frame = LFGBrowseFrame
+	if not frame then return end
+	for _, event in ipairs(REFRESH_EVENTS) do
+		if combat then
+			frame:UnregisterEvent(event)
+		else
+			frame:RegisterEvent(event)
+		end
+	end
+	-- 行自己的事件也注销：受限时行 Update 会拿排序写脏的 resultID 比秘密值 → :373
+	local box = frame.ScrollBox
+	if box then
+		for _, row in box:EnumerateFrames() do
+			if combat then
+				row:UnregisterEvent("LFG_LIST_SEARCH_RESULT_UPDATED")
+			else
+				row:RegisterEvent("LFG_LIST_SEARCH_RESULT_UPDATED")
+			end
+		end
+	end
+	-- 受限时清空当前搜索结果：面板打开会走 OnShow → UpdateResultList → UpdateResults，
+	-- totalResults == 0 时走“NoResults”分支不遍历结果 → 不比较秘密值 → 不报错（面板能开，只是空列表）。
+	-- ⚠️ 必须在行事件注销之后调：ClearSearchResults 会逐条派发 LFG_LIST_SEARCH_RESULT_UPDATED。
+	if combat then
+		pcall(C_LFGList.ClearSearchResults)
+	end
+	if not combat and frame.searching then
+		-- 战斗中丢掉的"结果已返回"事件不会再补发，searching 会卡 true；
+		-- 而 LFGBrowse_DoSearch 有 `if not searching` 守卫（此时正好是 true）→ 调它没用。
+		-- 照它内部的做法直接发一次搜索，结果回来暴雪自己会把 searching 置 false。
+		C_Timer.After(0, function()
+			local f = LFGBrowseFrame
+			if InCombatLockdown() or not f or not f.searching then return end
+			local dropdown = f.CategoryDropdown
+			local categoryID = dropdown and dropdown:GetValue()
+			if type(categoryID) ~= "number" or categoryID <= 0 then return end
+			local activityIDs = f.ActivityDropdown and f.ActivityDropdown.selectedValues
+			if type(activityIDs) ~= "table" or #activityIDs == 0 then
+				activityIDs = LFGUtil_GetFilteredActivities(categoryID)
+			end
+			C_LFGList.Search(categoryID, 0, 0, nil, false, nil, activityIDs)
+		end)
+	end
+end
+
+local eventFrame = CreateFrame("Frame")
+eventFrame:RegisterEvent("ADDON_LOADED")
+eventFrame:RegisterEvent("PLAYER_REGEN_DISABLED")
+eventFrame:RegisterEvent("PLAYER_REGEN_ENABLED")
+eventFrame:RegisterEvent("ENCOUNTER_START")
+eventFrame:RegisterEvent("ENCOUNTER_END")
+eventFrame:RegisterEvent("PLAYER_ENTERING_WORLD")
+eventFrame:RegisterEvent("ZONE_CHANGED_NEW_AREA")
+eventFrame:SetScript("OnEvent", function(_, event, arg1)
+	if event == "ADDON_LOADED" then
+		if arg1 ~= "Blizzard_GroupFinder_VanillaStyle" then return end
+		Install()
+		-- 用事件维护的标志而不是 InCombatLockdown()：战斗中按需加载时后者可能还是 false
+		UpdateRefresh(IsRestricted())
+		return
+	end
+	-- ⚠️ 状态一律由事件维护（InCombatLockdown() 会滞后于 PLAYER_REGEN_DISABLED / ENCOUNTER_START）
+	if event == "PLAYER_REGEN_DISABLED" then
+		inCombat = true
+	elseif event == "PLAYER_REGEN_ENABLED" then
+		inCombat = inEncounter
+	elseif event == "ENCOUNTER_START" then
+		inEncounter = true
+	elseif event == "ENCOUNTER_END" then
+		inEncounter = false
+		inCombat = inCombat and InCombatLockdown()
+	elseif event == "PLAYER_ENTERING_WORLD" or event == "ZONE_CHANGED_NEW_AREA" then
+		UpdatePvPState()
+	end
+	UpdateRefresh(IsRestricted())
+end)
+Install()
