@@ -222,13 +222,75 @@ local function AddLeaveButton()
 	end
 end
 
+-- 创建队伍时自动把「游戏风格」选为仅限专家
+local function AutoSelectPlaystyle(view)
+	local dropdown = view and view.PlayStyleDropdown
+	if not dropdown then return end
+	if view.generalPlaystyle == Enum.LFGEntryGeneralPlaystyle.Expert then return end
+	view.generalPlaystyle = Enum.LFGEntryGeneralPlaystyle.Expert
+	-- 下拉框文本靠菜单描述的 IsSelected 反射，重建菜单再刷新一次才显示出来
+	if dropdown.GenerateMenu then
+		dropdown:GenerateMenu()
+	end
+	dropdown:SignalUpdate()
+	-- 原逻辑只在手动选风格时刷新“列出自己”按钮，这里补上
+	local parent = view:GetParent()
+	if parent and parent.UpdatePostButtonEnableState then
+		parent:UpdatePostButtonEnableState()
+	end
+end
+
+-- ⚠️ ActivityView 的 OnShow 是 XML <OnShow function="LFGListingActivityView_OnShow"/> 绑定到框体上的，
+-- hooksecurefunc 改全局函数抓不到它，必须用 HookScript 挂到框体 OnShow 上
+local function HookListingPlaystyle()
+	if ns.listingPlaystyleHooked then return end
+	local view = LFGListingFrame and LFGListingFrame.ActivityView
+	if not view then return end
+	ns.listingPlaystyleHooked = true
+	view:HookScript("OnShow", AutoSelectPlaystyle)
+end
+
+-- 浏览面板的「分类」下拉框没选东西时，自动选「地下城」（分类 ID 2，见 LFGVanilla_Constants.lua 的 LFGLISTING_DUNGEON_CATEGORY_ID）
+local DUNGEON_CATEGORY_ID = 2
+
+local function AutoSelectDungeonCategory(frame)
+	local dropdown = frame and frame.CategoryDropdown
+	if not dropdown or dropdown:GetValue() ~= 0 then return end
+	-- 确认地下城分类当前确实可选（该分类下要有活动，否则下拉框里根本不会列出它）
+	local available = false
+	for _, id in ipairs(C_LFGList.GetAvailableCategories() or {}) do
+		if id == DUNGEON_CATEGORY_ID and LFGUtil_GetFilteredActivities and #LFGUtil_GetFilteredActivities(id) > 0 then
+			available = true
+			break
+		end
+	end
+	if not available then return end
+	dropdown:SetValue(DUNGEON_CATEGORY_ID)
+	-- 跟手动在下拉里点选一样：重置活动过滤并触发搜索
+	if LFGBrowseCategoryButton_OnClick then
+		LFGBrowseCategoryButton_OnClick()
+	end
+end
+
+local function HookBrowseDungeon()
+	if ns.browseDungeonHooked then return end
+	local frame = LFGBrowseFrame
+	if not frame then return end
+	ns.browseDungeonHooked = true
+	frame:HookScript("OnShow", AutoSelectDungeonCategory)
+end
+
 ns.event("ADDON_LOADED", function(event, addon)
 	if addon == "Blizzard_GroupFinder_VanillaStyle" then
 		HookVanillaLFG()
 		HookWhoList()
 		AddLeaveButton()
+		HookListingPlaystyle()
+		HookBrowseDungeon()
 	end
 end)
 HookVanillaLFG()
 HookWhoList()
 AddLeaveButton()
+HookListingPlaystyle()
+HookBrowseDungeon()
