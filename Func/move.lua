@@ -57,6 +57,7 @@ SetMove("AchievementFrame", "Blizzard_AchievementUI")		--成就
 SetMove("CollectionsJournal", "Blizzard_Collections")		--收藏（坐骑/宠物）
 SetMove("EncounterJournal", "Blizzard_EncounterJournal")	--冒险指南
 SetMove("HousingDashboardFrame", "Blizzard_HousingDashboard")	--住宅信息板
+SetMove("LegacySystemFrame", "Blizzard_LegacySystem")	--遗产系统（永恒服/12.1.5）
 
 -- 无限服：寻求组队主框体（LFGParentFrame）可拖动
 -- 包是懒加载，必须等加载完
