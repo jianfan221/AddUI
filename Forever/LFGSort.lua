@@ -1,7 +1,7 @@
 local _, ns = ...
 
 -- 无限服：寻求组队列表排序（单独文件）
--- 顺序：自己发布的置顶 → 不在队伍时队伍优先 / 在队伍时个人优先 → 同段内最新发布在前
+-- 顺序：自己发布的置顶 → 不在队伍时队伍优先 / 在队伍时个人优先 → 同段内活动数超过 3 个的排最后 → 同段内最新发布在前
 -- 做法：hooksecurefunc 后置钩子挂在 LFGBrowseUtil_SortSearchResults 上（暴雪先按原生规则排完，我们再排）
 --
 -- ⚠️ 不能直接写 _G.LFGBrowseUtil_SortSearchResults（接管 / 还原都不行）：
@@ -59,7 +59,21 @@ local function SortResults(results)
 		local age = Plain(info.age)
 		if hasSelf == nil or type(numMembers) ~= "number" or type(age) ~= "number" then return end
 
-		rows[i] = {id = id, index = i, self = hasSelf == true, solo = numMembers == 1, age = age}
+		local activityIDs = info.activityIDs
+		local numActivities = 0
+		if type(activityIDs) == "table" then
+			local n = #activityIDs
+			if type(n) == "number" then numActivities = n end
+		end
+
+		rows[i] = {
+			id = id,
+			index = i,
+			self = hasSelf == true,
+			solo = numMembers == 1,
+			many = numActivities > 3,
+			age = age,
+		}
 	end
 
 	table.sort(rows, function(a, b)
@@ -70,7 +84,9 @@ local function SortResults(results)
 			if inGroup then return a.solo end
 			return not a.solo
 		end
-		-- 3. 同段内 age 越小越新
+		-- 3. 同段内选了 3 个以上活动的多副本队伍排最后
+		if a.many ~= b.many then return not a.many end
+		-- 4. 同段内 age 越小越新
 		if a.age ~= b.age then return a.age < b.age end
 		return a.index < b.index
 	end)
@@ -78,11 +94,35 @@ local function SortResults(results)
 	for i = 1, #rows do results[i] = rows[i].id end
 end
 
+-- 回弹抑制（用户方案）：`LFG_LIST_SEARCH_RESULTS_RECEIVED` 只在「我们刚发起搜索、正在等结果」时才让浏览框接收，
+-- 结果返回后（0.2s 去抖）立刻注销；下次点刷新/换筛选（LFGBrowse_DoSearch）再注册回去。
+--   → 服务器后续的自动推送不再触发 UpdateResultList（RemoveDataProvider → 滚回顶部），列表不会突然回弹。
+-- ⚠️ 必须「先注册再发搜索」：Blizzard 收到该事件时才把 searching 置 false，
+--    漏收一次 → searching 永远 true → 刷新按钮变灰、DoSearch 被 `if not searching` 挡住。
+-- ⚠️ 用 0.2s 去抖而非收到即注销：该事件语义是「结果集合已变化」，一次搜索的结果可能分多批返回。
+local RESULTS_EVENT = "LFG_LIST_SEARCH_RESULTS_RECEIVED"
+local SETTLE_DELAY = 0.2
+local waitingResults = false
+local settleTimer = nil
+local UpdateRefresh  -- 前向声明，实现见下方
+
 local function Install()
 	if type(LFGBrowseUtil_SortSearchResults) ~= "function" then return end
 	if not ns.lfgSortHooked then
 		ns.lfgSortHooked = true
 		hooksecurefunc("LFGBrowseUtil_SortSearchResults", SortResults)
+	end
+	-- 发起搜索时重新注册结果事件（回弹抑制，见下方说明）
+	if type(LFGBrowse_DoSearch) == "function" and not ns.lfgDoSearchHooked then
+		ns.lfgDoSearchHooked = true
+		hooksecurefunc("LFGBrowse_DoSearch", function()
+			-- 只有真的发出了搜索（DoSearch 内部会把 searching 置 true）才注册
+			local frame = LFGBrowseFrame
+			if frame and frame.searching then
+				waitingResults = true
+				UpdateRefresh(IsRestricted())
+			end
+		end)
 	end
 	-- 受限期间新建的行（ScrollBox 虚拟列表）也要注销它自己的刷新事件
 	local box = LFGBrowseFrame and LFGBrowseFrame.ScrollBox
@@ -102,13 +142,12 @@ end
 --   战斗中额外 ClearSearchResults()：面板若在战斗里打开（OnShow → UpdateResultList），
 --   totalResults == 0 直接走"NoResults"分支，不比较秘密值。
 local REFRESH_EVENTS = {
-	"LFG_LIST_SEARCH_RESULTS_RECEIVED",
 	"LFG_LIST_SEARCH_FAILED",
 	"LFG_LIST_SHOW_SEARCH",
 	"REPORT_PLAYER_RESULT",
 }
 
-local function UpdateRefresh(combat)
+function UpdateRefresh(combat)
 	local frame = LFGBrowseFrame
 	if not frame then return end
 	for _, event in ipairs(REFRESH_EVENTS) do
@@ -117,6 +156,12 @@ local function UpdateRefresh(combat)
 		else
 			frame:RegisterEvent(event)
 		end
+	end
+	-- 结果事件：非受限 + 正在等自己的搜索结果 才注册（回弹抑制，见上方说明）
+	if not combat and waitingResults then
+		frame:RegisterEvent(RESULTS_EVENT)
+	else
+		frame:UnregisterEvent(RESULTS_EVENT)
 	end
 	-- 行自己的事件也注销：受限时行 Update 会拿排序写脏的 resultID 比秘密值 → :373
 	local box = frame.ScrollBox
@@ -149,13 +194,32 @@ local function UpdateRefresh(combat)
 			if type(activityIDs) ~= "table" or #activityIDs == 0 then
 				activityIDs = LFGUtil_GetFilteredActivities(categoryID)
 			end
+			waitingResults = true
+			-- 补注册结果事件：这次重搜的结果要靠它回来（Blizzard 收到才会把 searching 置 false）
+			f:RegisterEvent(RESULTS_EVENT)
 			C_LFGList.Search(categoryID, 0, 0, nil, false, nil, activityIDs)
 		end)
 	end
 end
 
+-- 收到结果事件（由我们自己的帧收，与浏览框是否注册无关）→ 重置 0.2s 去抖计时
+-- ⚠️ 受限时浏览框那边没注册这条事件（收不到、searching 不会清），此时不算「结果已到手」，保持 waitingResults 等脱限重搜
+local function OnResultsReceived()
+	if not waitingResults or IsRestricted() then return end
+	if settleTimer then
+		settleTimer:Cancel()
+		settleTimer = nil
+	end
+	settleTimer = C_Timer.NewTimer(SETTLE_DELAY, function()
+		settleTimer = nil
+		waitingResults = false
+		UpdateRefresh(IsRestricted())
+	end)
+end
+
 local eventFrame = CreateFrame("Frame")
 eventFrame:RegisterEvent("ADDON_LOADED")
+eventFrame:RegisterEvent(RESULTS_EVENT)
 eventFrame:RegisterEvent("PLAYER_REGEN_DISABLED")
 eventFrame:RegisterEvent("PLAYER_REGEN_ENABLED")
 eventFrame:RegisterEvent("ENCOUNTER_START")
@@ -163,6 +227,10 @@ eventFrame:RegisterEvent("ENCOUNTER_END")
 eventFrame:RegisterEvent("PLAYER_ENTERING_WORLD")
 eventFrame:RegisterEvent("ZONE_CHANGED_NEW_AREA")
 eventFrame:SetScript("OnEvent", function(_, event, arg1)
+	if event == RESULTS_EVENT then
+		OnResultsReceived()
+		return
+	end
 	if event == "ADDON_LOADED" then
 		if arg1 ~= "Blizzard_GroupFinder_VanillaStyle" then return end
 		Install()
