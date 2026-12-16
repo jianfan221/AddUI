@@ -1,7 +1,8 @@
-## Interface: 16001,120105
+## Interface: 16001,120105,120107
 ## Title: |cffff5900A|cffffb300d|cfff0ff00d|cff96ff00U|cff3cff00I|r |cFF00FF55界面功能包|r
 ## Notes: 各类插件功能界面整合包|cff69ccf0by简繁|r
 ## Author: CN-无尽之海-简繁丶
+## Category-zhCN: B站抖音搜|cff69ccf0简繁|r
 ## IconTexture: 135451
 ## X-ModUs-UID: 22
 ## X-Curse-Project-ID: 299776
