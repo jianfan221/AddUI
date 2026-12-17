@@ -49,8 +49,8 @@ local function OnQuestEvent(event, ...)
 		end)
 	end
 	if event == "UI_INFO_MESSAGE" then
-		local id,text = ...
-		if string.find(GetGameMessageInfo(id),"ERR_QUEST_ADD") then
+		local id, text = ...
+		if string.find(GetGameMessageInfo(id), "ERR_QUEST_ADD") then
 			C_ChatInfo.SendChatMessage(text, "PARTY")
 		end
 	end
@@ -68,6 +68,18 @@ ns.event("PLAYER_ENTERING_WORLD", OnQuestEvent)
 ns.event("QUEST_WATCH_UPDATE", OnQuestEvent)
 ns.event("UI_INFO_MESSAGE", OnQuestEvent)
 --ns.event("QUEST_ACCEPTED", OnQuestEvent)
+
+--接受任务时屏幕中间黄字提示（和退队提示同一个UIErrorsFrame框体）
+ns.event("QUEST_ACCEPTED", function(_, questID)
+	local logIndex = C_QuestLog.GetLogIndexForQuestID(questID)
+	if not logIndex then return end
+	local info = C_QuestLog.GetInfo(logIndex)
+	if not info or info.isHeader or (info.isHidden and not info.isTask) then return end
+	local title = info.title
+	if not title or (issecretvalue and issecretvalue(title)) then return end
+	--ERR_QUEST_ACCEPTED_S = "接受任务：%s"（GlobalStrings 全局字符串，老客户端兜底）
+	UIErrorsFrame:AddExternalWarningMessage((ERR_QUEST_ACCEPTED_S or "接受任务：%s"):format(title))
+end)
 
 
 --核心逻辑来源 AutoQuests 3.1.0（unverz06）
