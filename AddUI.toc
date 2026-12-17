@@ -99,5 +99,6 @@ Forever\LFG.lua
 Forever\LFGSort.lua
 Forever\FlightTime.lua
 Forever\DamageReset.lua
+Forever\PVPQueue.lua
 
 

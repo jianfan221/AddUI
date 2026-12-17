@@ -52,6 +52,9 @@ end)
 ns.AddTab("战斗", function()
 	ns.AddSection("战斗模块")
 	ns.AddCheck("进入战斗提示", "屏幕中间进入脱离战斗提示", "comb")
+	if WOW_PROJECT_ID == WOW_PROJECT_CAMELOT then
+		ns.AddCheck("战场入场倒计时", "战场/竞技场弹窗里显示进入战场的剩余秒数", "pvpQueueTimer")
+	end
 	ns.AddCheck("承受伤害提示", "自己承受伤害/治疗时在右侧滚动显示数字,编辑模式拖动位置,改动需/reload", "lightCT")
 	
 	ns.AddCheck("LFG增强", "预创建双击申请,自动邀请,自动进组 如果你用集合石,此项自动失效", "lfgkg")

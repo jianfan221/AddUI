@@ -47,6 +47,7 @@ ns.Defaults = {
 	chatCombatTimer = true, -- 聊天框战斗战复计时器
 	interrupt = true, -- 打断记录
 	interruptAlert = true, -- 被骗断语音提醒
+	pvpQueueTimer = true, -- 战场/竞技场确认入场弹窗倒计时
 	movspeed = true, -- 角色面板移动速度
 	wcl = true, -- 右键菜单显示 WCL 链接
 	rio = true, -- 右键菜单显示 Raider.IO 链接
