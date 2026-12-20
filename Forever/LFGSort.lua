@@ -104,6 +104,7 @@ local RESULTS_EVENT = "LFG_LIST_SEARCH_RESULTS_RECEIVED"
 local SETTLE_DELAY = 0.2
 local waitingResults = false
 local settleTimer = nil
+local searchLost = false  -- 搜索发出后因受限（战斗/遭遇战/PvP）收不到结果，需脱限后重搜
 local UpdateRefresh  -- 前向声明，实现见下方
 
 local function Install()
@@ -119,8 +120,21 @@ local function Install()
 			-- 只有真的发出了搜索（DoSearch 内部会把 searching 置 true）才注册
 			local frame = LFGBrowseFrame
 			if frame and frame.searching then
+				-- 取消上一轮残留的去抖计时：否则它到期会把这一轮的注册撤掉 → 结果收不到 → searching 卡 true
+				if settleTimer then
+					settleTimer:Cancel()
+					settleTimer = nil
+				end
 				waitingResults = true
-				UpdateRefresh(IsRestricted())
+				searchLost = false
+				-- ⚠️ 这里只直接注册结果事件，不要调 UpdateRefresh：
+				--    它带「searching 还挂着就重搜」的脱战兜底，那会在刚发完搜索的同一帧又发一次 C_LFGList.Search
+				--    → 触发服务器搜索频率限制 → LFG_LIST_SEARCH_FAILED（“搜索失败。请稍后再试”）
+				if IsRestricted() then
+					searchLost = true
+				else
+					frame:RegisterEvent(RESULTS_EVENT)
+				end
 			end
 		end)
 	end
@@ -178,12 +192,16 @@ function UpdateRefresh(combat)
 	-- totalResults == 0 时走“NoResults”分支不遍历结果 → 不比较秘密值 → 不报错（面板能开，只是空列表）。
 	-- ⚠️ 必须在行事件注销之后调：ClearSearchResults 会逐条派发 LFG_LIST_SEARCH_RESULT_UPDATED。
 	if combat then
+		if frame.searching then
+			searchLost = true
+		end
 		pcall(C_LFGList.ClearSearchResults)
 	end
-	if not combat and frame.searching then
+	if not combat and frame.searching and searchLost then
 		-- 战斗中丢掉的"结果已返回"事件不会再补发，searching 会卡 true；
 		-- 而 LFGBrowse_DoSearch 有 `if not searching` 守卫（此时正好是 true）→ 调它没用。
 		-- 照它内部的做法直接发一次搜索，结果回来暴雪自己会把 searching 置 false。
+		-- ⚠️ 只给「受干扰过的搜索」重搜：正常等结果时（searchLost == false）再搜一次会是双搜索 → 触发频率限制
 		C_Timer.After(0, function()
 			local f = LFGBrowseFrame
 			if InCombatLockdown() or not f or not f.searching then return end
@@ -195,6 +213,7 @@ function UpdateRefresh(combat)
 				activityIDs = LFGUtil_GetFilteredActivities(categoryID)
 			end
 			waitingResults = true
+			searchLost = false
 			-- 补注册结果事件：这次重搜的结果要靠它回来（Blizzard 收到才会把 searching 置 false）
 			f:RegisterEvent(RESULTS_EVENT)
 			C_LFGList.Search(categoryID, 0, 0, nil, false, nil, activityIDs)
@@ -212,7 +231,11 @@ local function OnResultsReceived()
 	end
 	settleTimer = C_Timer.NewTimer(SETTLE_DELAY, function()
 		settleTimer = nil
+		-- 期间又发出了一次搜索（searching 还挂着）：不能注销，等这轮结果自己回来再结算
+		local frame = LFGBrowseFrame
+		if frame and frame.searching then return end
 		waitingResults = false
+		searchLost = false
 		UpdateRefresh(IsRestricted())
 	end)
 end
@@ -220,6 +243,7 @@ end
 local eventFrame = CreateFrame("Frame")
 eventFrame:RegisterEvent("ADDON_LOADED")
 eventFrame:RegisterEvent(RESULTS_EVENT)
+eventFrame:RegisterEvent("LFG_LIST_SEARCH_FAILED")
 eventFrame:RegisterEvent("PLAYER_REGEN_DISABLED")
 eventFrame:RegisterEvent("PLAYER_REGEN_ENABLED")
 eventFrame:RegisterEvent("ENCOUNTER_START")
@@ -229,6 +253,17 @@ eventFrame:RegisterEvent("ZONE_CHANGED_NEW_AREA")
 eventFrame:SetScript("OnEvent", function(_, event, arg1)
 	if event == RESULTS_EVENT then
 		OnResultsReceived()
+		return
+	end
+	if event == "LFG_LIST_SEARCH_FAILED" then
+		-- 搜索失败（如频率限制）：不会再来结果事件，直接结算掉，别把结果事件留在注册状态
+		if settleTimer then
+			settleTimer:Cancel()
+			settleTimer = nil
+		end
+		waitingResults = false
+		searchLost = false
+		UpdateRefresh(IsRestricted())
 		return
 	end
 	if event == "ADDON_LOADED" then
