@@ -7,7 +7,7 @@
 ## X-ModUs-UID: 22
 ## X-Curse-Project-ID: 299776
 ## SavedVariables: AddUIDB
-## Version: 20261217.1
+## Version: 20261221
 
 AddUI-API.lua
 AddUIDB.lua
