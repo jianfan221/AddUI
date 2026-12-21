@@ -5,10 +5,11 @@ if WOW_PROJECT_ID ~= WOW_PROJECT_CAMELOT then return end
 local WINDOW = 66 -- 秒：同一句在这段时间内只放行一次
 local PREFIX_BYTES = 24 -- 只比前 24 字节（≈ 8 个汉字 / 24 个英文字符），改尾巴规避重复检测的刷屏也能拦
 
--- 综合 / 交易 / 大脚世界频道 都是 CHAT_MSG_CHANNEL，一次注册全包；SAY（说）不拦
+-- 综合 / 交易 / 大脚世界频道 都是 CHAT_MSG_CHANNEL，一次注册全包；含 SAY（说）与 YELL（喊）
 local eventList = {
 	"CHAT_MSG_CHANNEL",
 	"CHAT_MSG_YELL",
+	"CHAT_MSG_SAY",
 }
 
 -- 过滤回调是 per-chatframe 的（同一条消息每个聊天框各过一遍），
