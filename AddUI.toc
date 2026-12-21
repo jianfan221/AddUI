@@ -97,6 +97,7 @@ Forever\AutoCarrot.lua
 Forever\PaperDoll.lua
 Forever\LFG.lua
 Forever\LFGRoleIcons.lua
+Forever\LFGTooltip.lua
 Forever\LFGSort.lua
 Forever\FlightTime.lua
 Forever\DamageReset.lua
