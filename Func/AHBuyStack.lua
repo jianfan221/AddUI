@@ -2,11 +2,13 @@ local AddonName, ns = ...
 
 ns.tips("拍卖行购买可一键补满一组")
 
---只有药水 / 其它两个子分类按真实堆叠补满一组, 其余消耗品按 20 (一组不足 20 则按一组)
-local FULL_STACK_SUBCLASSES = {
+--只有药水 / 其它两个消耗品子分类、以及杂项里的材料按真实堆叠补满一组, 其余消耗品按 20 (一组不足 20 则按一组)
+local FULL_STACK_CONSUMABLE_SUBCLASSES = {
 	[Enum.ItemConsumableSubclass.Potion] = true,
 	[Enum.ItemConsumableSubclass.Other] = true,
 }
+--杂项里只有材料显示按钮
+local FULL_STACK_MISC_SUBCLASS = Enum.ItemMiscellaneousSubclass.Reagent
 local OTHER_STACK = 20
 
 --购买两个字直接用暴雪按钮本地化
@@ -43,11 +45,11 @@ local function GetOwnedCount(itemID)
 	return count
 end
 
---一组的大小: 药水/其它按真实堆叠, 其余消耗品按 20 (一组不足 20 则按一组)
---非消耗品、不可堆叠的物品返回 nil(不显示按钮)
+--一组的大小: 药水/其它/材料按真实堆叠, 其余消耗品按 20 (一组不足 20 则按一组)
+--不在名单内、不可堆叠的物品返回 nil(不显示按钮)
 local function GetGroupSize(itemID)
 	local _, _, _, _, _, classID, subClassID = C_Item.GetItemInfoInstant(itemID)
-	if not classID or ns.MM(classID) or classID ~= Enum.ItemClass.Consumable then
+	if not classID or ns.MM(classID) then
 		return
 	end
 
@@ -56,7 +58,18 @@ local function GetGroupSize(itemID)
 		return
 	end
 
-	if subClassID and not ns.MM(subClassID) and FULL_STACK_SUBCLASSES[subClassID] then
+	if classID == Enum.ItemClass.Miscellaneous then
+		if subClassID and not ns.MM(subClassID) and subClassID == FULL_STACK_MISC_SUBCLASS then
+			return maxStack
+		end
+		return
+	end
+
+	if classID ~= Enum.ItemClass.Consumable then
+		return
+	end
+
+	if subClassID and not ns.MM(subClassID) and FULL_STACK_CONSUMABLE_SUBCLASSES[subClassID] then
 		return maxStack
 	end
 	if maxStack < OTHER_STACK then
