@@ -39,7 +39,11 @@ local function MatchChannel(m, n)
     end
 end
 
-ns.hook("ChatEdit_CustomTabPressed", function(self)
+local origCustomTabPressed = ChatEdit_CustomTabPressed
+
+-- 覆盖全局而非 hooksecurefunc：OnTabPressed 用 securecall 调它并看返回值决定是否短路暴雪默认逻辑，
+-- hooksecurefunc 改不了返回值，会导致 SecureTabPressed 又跑一遍（把以 / 开头的文本当命令补全覆盖掉）
+function ChatEdit_CustomTabPressed(self)
 
     local attr = self:GetAttribute("chatType")
     local cid = self:GetAttribute("channelTarget")
@@ -81,5 +85,10 @@ ns.hook("ChatEdit_CustomTabPressed", function(self)
         if type(ChatEdit_UpdateHeader) == "function" then
             pcall(ChatEdit_UpdateHeader, self)
         end
+        return true
     end
-end)
+
+    if (origCustomTabPressed) then
+        return origCustomTabPressed(self)
+    end
+end
