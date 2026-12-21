@@ -5,9 +5,11 @@ if WOW_PROJECT_ID ~= WOW_PROJECT_CAMELOT then return end
 
 local DELISTED_COLOR = CreateColor(0.3, 0.3, 0.3)
 local NORMAL_COLOR = CreateColor(0.9, 0.9, 0.9)
+local DIM_COLOR = CreateColor(0.7, 0.7, 0.7)
 
 local commentTexts = setmetatable({}, {__mode = "k"})
 local ageTexts = setmetatable({}, {__mode = "k"})
+local areaTexts = setmetatable({}, {__mode = "k"})
 local messageBoxes = setmetatable({}, {__mode = "k"})
 local whisperButtons = setmetatable({}, {__mode = "k"})
 local leaveButtons = setmetatable({}, {__mode = "k"})
@@ -32,7 +34,6 @@ local function ShowComment(entry)
 		ageText = entry:CreateFontString(nil, "ARTWORK")
 		ageText:SetFont(STANDARD_TEXT_FONT, 12, "OUTLINE")
 		ageText:SetPoint("BOTTOMRIGHT", entry, "BOTTOMRIGHT", -8, 8)
-		ageText:SetTextColor(0.7, 0.7, 0.7)
 		ageTexts[entry] = ageText
 	end
 	local age = info and info.age
@@ -40,6 +41,31 @@ local function ShowComment(entry)
 		ageText:SetText(FormatAge(age))
 	else
 		ageText:SetText("")
+	end
+	-- 队伍已解散/过期（isDelisted）时一起变灰
+	if info then
+		ageText:SetVertexColorFromBoolean(info.isDelisted, DELISTED_COLOR, DIM_COLOR)
+	else
+		ageText:SetVertexColor(0.7, 0.7, 0.7)
+	end
+
+	-- 右上角：队长当前所在区域（GetSearchResultLeaderInfo 的 areaName）
+	local areaText = areaTexts[entry]
+	if not areaText then
+		areaText = entry:CreateFontString(nil, "ARTWORK")
+		areaText:SetFont(STANDARD_TEXT_FONT, 12, "OUTLINE")
+		areaText:SetPoint("TOPRIGHT", entry, "TOPRIGHT", -8, -8)
+		areaText:SetJustifyH("RIGHT")
+		areaTexts[entry] = areaText
+	end
+	local leaderInfo = entry.resultID and C_LFGList.GetSearchResultLeaderInfo(entry.resultID)
+	local area = leaderInfo and leaderInfo.areaName
+	if area == nil then area = "" end
+	areaText:SetText(area)
+	if info then
+		areaText:SetVertexColorFromBoolean(info.isDelisted, DELISTED_COLOR, DIM_COLOR)
+	else
+		areaText:SetVertexColor(0.7, 0.7, 0.7)
 	end
 
 	local label = entry.PlaystyleLabel
