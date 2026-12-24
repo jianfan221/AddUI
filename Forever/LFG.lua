@@ -26,6 +26,7 @@ local function FormatAge(age)
 end
 
 local function ShowComment(entry)
+	if not (AddUIDB and AddUIDB.lfgEnhance) then return end
 	local info = entry.resultID and C_LFGList.GetSearchResultInfo(entry.resultID)
 
 	-- 右下角：发布时间（受限时 age 是秘密值，读不出就留空）
@@ -98,6 +99,7 @@ end
 
 -- 输入框为主；点“发送信息”时：有内容直接密语，没内容则维持暴雪原行为（打开私聊窗口）
 local function AddMessageBox()
+	if not (AddUIDB and AddUIDB.lfgEnhance) then return end
 	local frame = LFGBrowseFrame
 	if not frame or not frame.SendMessageButton or messageBoxes[frame] then return end
 	local sendBtn, inviteBtn = frame.SendMessageButton, frame.GroupInviteButton
@@ -149,6 +151,7 @@ local function GetWhisperText()
 end
 
 local function InitWhoRow(self, elementData)
+	if not (AddUIDB and AddUIDB.lfgEnhance) then return end
 	local btn = whisperButtons[self]
 	if not btn then
 		btn = CreateFrame("Button", nil, self, "UIPanelButtonTemplate")
@@ -181,6 +184,7 @@ end
 
 -- 打开谁列表时输入框默认填本区域（主区域名，如尘泥沼泽）
 local function FillWhoZone()
+	if not (AddUIDB and AddUIDB.lfgEnhance) then return end
 	if not WhoFrameEditBox then return end
 	local zone = GetZoneText()
 	if zone and zone ~= "" then
@@ -189,6 +193,7 @@ local function FillWhoZone()
 end
 
 local function HookWhoList()
+	if not (AddUIDB and AddUIDB.lfgEnhance) then return end
 	if ns.whoListHooked or not LFGWhoListButtonMixin or not LFGWhoListFrame then return end
 	ns.whoListHooked = true
 	ns.hook(LFGWhoListButtonMixin, "InitButton", InitWhoRow)
@@ -230,6 +235,7 @@ end
 
 -- 寻求组队三个分页标题栏左侧各加“退队”按钮（角色图标与标题之间）
 local function AddLeaveButton()
+	if not (AddUIDB and AddUIDB.lfgEnhance) then return end
 	-- 用 pairs：某个全局还没定义时 ipairs 会提前中断
 	for _, page in pairs({LFGListingFrame, LFGBrowseFrame, LFGWhoListFrame}) do
 		if page and page.TitleContainer and not leaveButtons[page] then
@@ -250,6 +256,7 @@ end
 
 -- 创建队伍时自动把「游戏风格」选为仅限专家
 local function AutoSelectPlaystyle(view)
+	if not (AddUIDB and AddUIDB.lfgEnhance) then return end
 	local dropdown = view and view.PlayStyleDropdown
 	if not dropdown then return end
 	if view.generalPlaystyle == Enum.LFGEntryGeneralPlaystyle.Expert then return end
@@ -280,6 +287,7 @@ end
 local DUNGEON_CATEGORY_ID = 2
 
 local function AutoSelectDungeonCategory(frame)
+	if not (AddUIDB and AddUIDB.lfgEnhance) then return end
 	local dropdown = frame and frame.CategoryDropdown
 	if not dropdown or dropdown:GetValue() ~= 0 then return end
 	-- 确认地下城分类当前确实可选（该分类下要有活动，否则下拉框里根本不会列出它）

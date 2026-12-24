@@ -1,5 +1,4 @@
 ﻿local _,ns = ...
-ns.tips("任务物品放左面")
 local function moveQuestObjectiveItems(self)
 	local a = {self:GetPoint()}
 	self:ClearAllPoints()
@@ -8,11 +7,13 @@ local function moveQuestObjectiveItems(self)
 end
 
 ns.hook(QuestObjectiveItemButtonMixin,"OnUpdate", function(self, elapsed)
+	if not (AddUIDB and AddUIDB.questItemLeft) then return end
 	moveQuestObjectiveItems(self)
 end)
 
 --通报
 local function OnQuestEvent(event, ...)
+	if not (AddUIDB and AddUIDB.autoQuestMaster) then return end
 	if event == "PLAYER_ENTERING_WORLD" then
 		SetCVar("autoQuestWatch", 1)--屏幕中间的任务进度
 		SetCVar("showQuestTrackingTooltips", 1)--任务进度鼠标提示
@@ -93,6 +94,7 @@ local autoLoops = 0--本次对话自动处理次数，防止死循环
 local nextScheduled
 
 local function OnAutoQuestEvent(event, ...)
+	if not (AddUIDB and AddUIDB.autoQuestMaster) then return end
 	
 	if event == "PLAYER_ENTERING_WORLD" then
 		if not ADDUIAutoQuestCheck then

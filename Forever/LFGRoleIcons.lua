@@ -79,6 +79,7 @@ local function UpdateSoloRoleIcons(entry, dataDisplay, disabled)
 end
 
 local function UpdateRoleIcons(entry)
+	if not (AddUIDB and AddUIDB.lfgEnhance) then return end
 	local info = entry.resultID and C_LFGList.GetSearchResultInfo(entry.resultID)
 	if not info then return end
 	local dataDisplay = entry.DataDisplay

@@ -41,6 +41,7 @@ local function Plain(v)
 end
 
 local function SortResults(results)
+	if not (AddUIDB and AddUIDB.lfgSort) then return end
 	-- 战斗中不碰：秘密值阶段连读带写都不做，保持暴雪原生顺序
 	if IsRestricted() or InCombatLockdown() then return end
 
@@ -108,6 +109,7 @@ local searchLost = false  -- 搜索发出后因受限（战斗/遭遇战/PvP）�
 local UpdateRefresh  -- 前向声明，实现见下方
 
 local function Install()
+	if not (AddUIDB and AddUIDB.lfgSort) then return end
 	if type(LFGBrowseUtil_SortSearchResults) ~= "function" then return end
 	if not ns.lfgSortHooked then
 		ns.lfgSortHooked = true
@@ -251,6 +253,7 @@ eventFrame:RegisterEvent("ENCOUNTER_END")
 eventFrame:RegisterEvent("PLAYER_ENTERING_WORLD")
 eventFrame:RegisterEvent("ZONE_CHANGED_NEW_AREA")
 eventFrame:SetScript("OnEvent", function(_, event, arg1)
+	if not (AddUIDB and AddUIDB.lfgSort) then return end
 	if event == RESULTS_EVENT then
 		OnResultsReceived()
 		return

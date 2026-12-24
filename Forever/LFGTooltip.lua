@@ -25,6 +25,7 @@ local function MemberRowLevelAndRoleWidth(frame)
 end
 
 local function ExtendTooltipMembers(self, resultID)
+	if not (AddUIDB and AddUIDB.lfgEnhance) then return end
 	local info = C_LFGList.GetSearchResultInfo(resultID)
 	if not info then return end
 	local numMembers = info.numMembers

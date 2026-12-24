@@ -12,6 +12,14 @@ local eventList = {
 	"CHAT_MSG_SAY",
 }
 
+-- 广告过滤关键词（消息里只要包含其中任意一个就整条屏蔽）。
+-- 开关：AddUIDB.chatAdFilter（设置界面 → 无限服 → 聊天）。直接往这个表里加字符串即可
+local AD_KEYWORDS = {
+	"附魔",
+	"全图纸",
+	"打手满",
+}
+
 -- 过滤回调是 per-chatframe 的（同一条消息每个聊天框各过一遍），
 -- 状态必须按聊天框分开存，否则第二个聊天框会把本该正常显示的这条也吞掉
 local state = setmetatable({}, { __mode = "k" }) -- [chatFrame] = { [去重键] = 上次时间 }
@@ -29,6 +37,19 @@ local function Filter(chatFrame, event, ...)
 	if IsSecret(text) or IsSecret(sender) then return end -- 秘密值不能比较（无限服本来也没有）
 	-- 自己说的话不拦：按 GUID 判断（跨服名字带 "-服务器"、重名都不受影响）；拿不到 GUID 就按"不是自己"处理
 	if UnitGUID and not IsSecret(guid) and guid and guid ~= "" and guid == UnitGUID("player") then return end
+
+	-- 广告过滤：命中关键词整条丢弃（开关 AddUIDB.chatAdFilter）
+	if AddUIDB and AddUIDB.chatAdFilter then
+		for _, kw in ipairs(AD_KEYWORDS) do
+			if string.find(text, kw, 1, true) then
+				return true
+			end
+		end
+	end
+
+	-- 刷屏去重（开关 AddUIDB.chatDedup）
+	if not (AddUIDB and AddUIDB.chatDedup) then return end
+
 	local cache = state[chatFrame]
 	if not cache then
 		cache = {}
