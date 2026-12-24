@@ -34,17 +34,15 @@ ns.AddTab("界面", function()
 	ns.AddCheck("动作条模块", "改变动作条样式", "mmb")
 	ns.AddCheck("禁用动作条额外动画", "禁用动作条的施法进度+指向技能圆圈+被断变红", "mmba")
 	ns.AddCheck("角色面板耐久", "C键面板装备栏下面的耐久度百分比", "syd")
+	ns.AddCheck("角色面板移动速度", "C键角色面板右下显示移动速度,悬停显示奔跑/飞行/游泳速度", "movspeed")
 	ns.AddCheck("小地图模块", "方形小地图", "smap")
 	ns.AddCheck("小地图图标", "自动排列小地图图标,指向显示+离开时渐隐", "smapicon")
-	ns.AddCheck("聊天窗模块", "聊天窗口样式,tab可以切换聊天频道", "chatm")
-	ns.AddCheck("聊天频道按钮", "提供一行可以切换频道的按钮", "chatb")
-	ns.AddCheck("Log快捷开关", "聊天按钮后面的log按钮", "lotbnt")
-	ns.AddDep("chatb", {"lotbnt" })
-	ns.AddCheck("好友列表搜索", "此功能会导致不能传送家宅好友", "Friend")
 	if select(4, GetBuildInfo()) >= 120000 then
 		ns.AddCheck("自身属性框体", "编辑模式拖动位置", "stat")
 	end
 	ns.AddCheck("右下角信息栏", "右下角显示延迟耐久", "dimi")
+	local vopts = { { "中文单位", 1 }, { "英文单位", 2 }, { "暴雪默认", 3 } }
+	ns.AddDropdown("数值单位", "数值单位", vopts, "value")
 
 end)
 
@@ -52,20 +50,28 @@ end)
 ns.AddTab("战斗", function()
 	ns.AddSection("战斗模块")
 	ns.AddCheck("进入战斗提示", "屏幕中间进入脱离战斗提示", "comb")
-	if WOW_PROJECT_ID == WOW_PROJECT_CAMELOT then
-		ns.AddCheck("战场入场倒计时", "战场/竞技场弹窗里显示进入战场的剩余秒数", "pvpQueueTimer")
-	end
 	ns.AddCheck("承受伤害提示", "自己承受伤害/治疗时在右侧滚动显示数字,编辑模式拖动位置,改动需/reload", "lightCT")
-	
-	ns.AddCheck("LFG增强", "预创建双击申请,自动邀请,自动进组 如果你用集合石,此项自动失效", "lfgkg")
-	
+	ns.AddCheck("打断记录", "小队打断记录,只记录打断成功的人,持续20秒,编辑模式拖动位置", "interrupt")
+	ns.AddCheck("被骗断语音提醒", "按下打断技能后没打断到目标时播放提示音", "interruptAlert")
+	ns.AddCheck("聊天框战斗战复计时器", "聊天框右上角战斗战复计时器,战复在编辑模式拖动", "chatCombatTimer")
+end)
+
+-- ═══════ 冷却与伤害 ═══════
+ns.AddTab("冷却与伤害", function()
+	ns.AddSection("冷却管理器")
 	ns.AddCheck("冷却管理器美化", "冷却管理器美化", "cdset")
 	ns.AddCheck("冷却管理器居中对齐", "冷却管理器居中对齐,饰品药水BUFF整合", "cdcenter")
-	ns.AddCheck("大秘境重置伤害统计", "大秘境开始时重置伤害统计", "MDRedamage")
+	ns.AddButton("自身BUFF列表", "打开自身BUFF监控法术列表\n冷却管理器标题栏或编辑模式下右键自身BUFF框体也可打开", function()
+		ns.OpenSelfBuffAuraList()
+	end)
+
+	ns.AddSection("伤害统计")
 	ns.AddCheck("伤害统计样式美化", "伤害统计样式美化", "setdama")
 	ns.AddCheck("伤害统计自动对齐", "伤害统计自动对齐", "poidama")
 	ns.AddCheck("伤害统计数值简化", "伤害统计数值简化", "valueda")
+	ns.AddCheck("大秘境重置伤害统计", "大秘境开始时重置伤害统计", "MDRedamage")
 end)
+
 ns.AddTab("团队框架", function()
 	ns.AddSection("团队框架")
 	ns.AddCheck("团队框架职责图标", "团队框架职责图标更换为自定义材质", "raidRoleIcon")
@@ -81,18 +87,12 @@ ns.AddTab("职业", function()
 	if WOW_PROJECT_ID == WOW_PROJECT_MAINLINE then
 		ns.AddCheck("取消操控按钮", "BUFF栏左侧取消操控时间的按钮", "cancelAuraBtn")
 	end
-	if WOW_PROJECT_ID == WOW_PROJECT_CAMELOT then
-		ns.AddCheck("传送按钮", "无限服专用:背包左上角外侧显示传送/传送门按钮", "magePortalBtn", ns.MagePortalRefresh)
-	end
 	ns.AddSection("萨满")
 	ns.AddCheck("升腾倒数", "萨满升腾结束提前4秒声音提醒", "shamanCountdown")
 	ns.AddCheck("自然守护者冷却", "小队在队伍旁,团队在编辑模式调位置", "shamanGuardianCountdown")
 	ns.AddCheck("雷霆之爪冷却", "自然守护者左侧显示雷霆之爪图标与冷却", "shamanThunderClaw")
 	ns.AddDep("shamanGuardianCountdown", {"shamanThunderClaw"})
 	ns.AddCheck("动作条图标切换", "施放流电炽焰把熔岩爆裂的图标替换成净化烈焰", "shamanIconSwap")
-	if WOW_PROJECT_ID == WOW_PROJECT_CAMELOT then
-		ns.AddCheck("强化风暴打击提醒", "无限服专用:躲闪或招架重置风暴打击冷却时高亮按钮+音效", "shamanStormstrikeAlert")
-	end
 	ns.AddSection("盗贼")
 	local function rogueLive()
 		if ns.RogueDotGridRefresh then ns.RogueDotGridRefresh() end
@@ -104,6 +104,27 @@ ns.AddTab("职业", function()
 	ns.AddDep("rogueDotGrid", {"rogueDotGridThreatOnly", "rogueDotGridTimer", "rogueDotGridCell"})
 end)
 
+-- ═══════ 聊天 ═══════
+ns.AddTab("聊天", function()
+	ns.AddSection("聊天")
+	ns.AddCheck("聊天窗模块", "聊天窗口样式,tab可以切换聊天频道", "chatm")
+	ns.AddCheck("聊天频道按钮", "提供一行可以切换频道的按钮", "chatb")
+	ns.AddCheck("Log快捷开关", "聊天按钮后面的log按钮", "lotbnt")
+	ns.AddDep("chatb", {"lotbnt" })
+	ns.AddCheck("好友列表搜索", "此功能会导致不能传送家宅好友", "Friend")
+
+	ns.AddSection("组队")
+	ns.AddCheck("密语自动邀请", "别人密你123或者.组.会自动邀请,支持战网密语", "zu")
+	ns.AddCheck("LFG增强", "预创建双击申请,自动邀请,自动进组 如果你用集合石,此项自动失效", "lfgkg")
+end)
+
+-- ═══════ 任务 ═══════
+ns.AddTab("任务", function()
+	ns.AddSection("任务")
+	ns.AddCheck("任务功能总开关", "关闭后任务通报与自动交接都不生效，任务追踪框标题栏对应勾选框也不会创建", "autoQuestMaster")
+	ns.AddCheck("任务物品放左边", "把任务追踪里的任务物品图标移到左侧并放大", "questItemLeft")
+end)
+
 -- ═══════ 其他 ═══════
 ns.AddTab("其他", function()
 	ns.AddSection("其他功能")
@@ -111,18 +132,9 @@ ns.AddTab("其他", function()
 	ns.AddCheck("自动卖灰", "自动卖垃圾", "mh")
 	ns.AddCheck("自动修理", "打开商人时自动修理装备,优先使用公会修理", "repair")
 	ns.AddCheck("快速拾取", "增加拾取速度", "sq")
-	ns.AddCheck("密语自动邀请", "别人密你123或者.组.会自动邀请,支持战网密语", "zu")
 	if WOW_PROJECT_ID == WOW_PROJECT_MAINLINE then
 		ns.AddCheck("装备一键选择器", "一键需求/贪婪/放弃全部装备", "autoloot")
 	end
-	
-	ns.AddCheck("聊天框战斗战复计时器", "聊天框右上角战斗战复计时器,战复在编辑模式拖动", "chatCombatTimer")
-	ns.AddCheck("打断记录", "小队打断记录,只记录打断成功的人,持续20秒,编辑模式拖动位置", "interrupt")
-	ns.AddCheck("被骗断语音提醒", "按下打断技能后没打断到目标时播放提示音", "interruptAlert")
-	ns.AddCheck("角色面板移动速度", "C键角色面板右下显示移动速度,悬停显示奔跑/飞行/游泳速度", "movspeed")
-	ns.AddButton("自身BUFF列表", "打开自身BUFF监控法术列表\n冷却管理器标题栏或编辑模式下右键自身BUFF框体也可打开", function()
-		ns.OpenSelfBuffAuraList()
-	end)
 
 	ns.AddSection("右键菜单")
 	ns.AddCheck("Warcraft Logs", "玩家右键菜单里显示 WCL 链接,关闭后不显示", "wcl")
@@ -133,26 +145,9 @@ ns.AddTab("其他", function()
 		if ns.UpdateFishingSounds then ns.UpdateFishingSounds() end
 	end)
 
-	if WOW_PROJECT_ID == WOW_PROJECT_CAMELOT then
-		ns.AddSection("坐骑饰品")
-		ns.AddCheck("上坐骑自动换速度装", "上坐骑换速度装,下坐骑换回原装备,战斗中脱战后处理\n饰品:胡萝卜固定14号,沙漠玫瑰固定13号;手套:附魔 #930;鞋子:附魔 #464\n不会自动穿未绑定的装绑装备", "mountTrinket", function()
-			if ns.UpdateMountTrinket then ns.UpdateMountTrinket() end
-		end)
-
-		ns.AddSection("组队拾取")
-		ns.AddCheck("ROLL投票人数", "组队ROLL时在需求/贪婪/放弃按钮上显示已投人数,悬停显示具体名字", "rollVotes")
-		ns.AddCheck("自动确认ROLL绑定", "需求/贪婪拾取绑定物品时不再弹「拾取后会绑定」确认框,直接确认", "rollAutoConfirm")
-		ns.AddCheck("全需模式", "进入5人本时询问是否全需队\n点「是」则自动需求所有掉落,屏幕顶部出现「退出全需」按钮\n离开5人本自动关闭", "allNeedGroup", function()
-			if ns.RefreshAllNeed then ns.RefreshAllNeed(true) end
-		end)
-
-		ns.AddSection("飞行")
-		ns.AddCheck("飞行地图显示飞行时间", "飞行地图悬停飞行点显示到达时间\n飞过一次后按实测时长显示,未飞过的按航程估算", "flightTimeMap")
-		ns.AddCheck("飞行中显示倒计时", "飞行途中屏幕上方显示到达目的地倒计时进度条", "flightTimeBar", function()
-			if ns.RefreshFlightBar then ns.RefreshFlightBar() end
-		end)
-	end
-
+	ns.AddSection("鼠标提示")
+	local fopts = { { "鼠标提示:跟随", 1 }, { "鼠标提示:不跟随", 0 }, { "鼠标提示:非战斗跟随", 2 }, { "鼠标提示:禁用", 3 } }
+	ns.AddDropdown("鼠标提示跟随方式", "鼠标提示跟随方式", fopts, "ftip")
 end)
 
 -- ═══════ 施法条 ═══════
@@ -171,16 +166,49 @@ ns.AddTab("施法条", function()
 	ns.AddDep("SCastTexture", { "CastTexture" })
 end)
 
--- ═══════ 提示与数值 ═══════
-ns.AddTab("提示数值", function()
-	ns.AddSection("提示与数值")
-	local fopts = { { "鼠标提示:跟随", 1 }, { "鼠标提示:不跟随", 0 }, { "鼠标提示:非战斗跟随", 2 }, { "鼠标提示:禁用", 3 } }
-	ns.AddDropdown("鼠标提示跟随方式", "鼠标提示跟随方式", fopts, "ftip")
-	local vopts = { { "中文单位", 1 }, { "英文单位", 2 }, { "暴雪默认", 3 } }
-	ns.AddDropdown("数值单位", "数值单位", vopts, "value")
-end)
+-- ═══════ 无限服 ═══════（仅无限服客户端显示）
+if WOW_PROJECT_ID == WOW_PROJECT_CAMELOT then
+	ns.AddTab("无限服", function()
+		ns.AddSection("寻求组队")
+		ns.AddCheck("LFG增强", "备注显示/一键密语/退队按钮/职责图标/成员排序等", "lfgEnhance")
+		ns.AddCheck("LFG列表排序", "自己发布的置顶、队伍/个人优先等\n战斗中/遭遇战/战场会暂时禁用搜索(列表为空),脱战后自动恢复", "lfgSort")
 
--- ═══════ 其他 ═══════
+		ns.AddSection("战场与坐骑")
+		ns.AddCheck("战场入场倒计时", "战场/竞技场弹窗里显示进入战场的剩余秒数", "pvpQueueTimer")
+		ns.AddCheck("战场地图点位名称", "大地图里在每个点位图标旁常驻显示名字(不用悬停)\n仅在战场里生效", "battlegroundMapNames", function()
+			if ns.RefreshBattlegroundMapNames then ns.RefreshBattlegroundMapNames() end
+		end)
+		ns.AddCheck("上坐骑自动换速度装", "上坐骑换速度装,下坐骑换回原装备,战斗中脱战后处理\n饰品:胡萝卜固定14号,沙漠玫瑰固定13号;手套:附魔 #930;鞋子:附魔 #464\n不会自动穿未绑定的装绑装备", "mountTrinket", function()
+			if ns.UpdateMountTrinket then ns.UpdateMountTrinket() end
+		end)
+
+		ns.AddSection("组队拾取")
+		ns.AddCheck("ROLL投票人数", "组队ROLL时在需求/贪婪/放弃按钮上显示已投人数,悬停显示具体名字", "rollVotes")
+		ns.AddCheck("自动确认ROLL绑定", "需求/贪婪拾取绑定物品时不再弹「拾取后会绑定」确认框,直接确认", "rollAutoConfirm")
+		ns.AddCheck("全需模式", "进入5人本时询问是否全需队\n点「是」则自动需求所有掉落,屏幕顶部出现「退出全需」按钮\n离开5人本自动关闭", "allNeedGroup", function()
+			if ns.RefreshAllNeed then ns.RefreshAllNeed(true) end
+		end)
+
+		ns.AddSection("飞行")
+		ns.AddCheck("飞行地图显示飞行时间", "飞行地图悬停飞行点显示到达时间\n飞过一次后按实测时长显示,未飞过的按航程估算", "flightTimeMap")
+		ns.AddCheck("飞行中显示倒计时", "飞行途中屏幕上方显示到达目的地倒计时进度条", "flightTimeBar", function()
+			if ns.RefreshFlightBar then ns.RefreshFlightBar() end
+		end)
+
+		ns.AddSection("职业")
+		ns.AddCheck("传送按钮", "背包左上角外侧显示传送/传送门按钮", "magePortalBtn", ns.MagePortalRefresh)
+		ns.AddCheck("强化风暴打击提醒", "躲闪或招架重置风暴打击冷却时高亮按钮+音效", "shamanStormstrikeAlert")
+
+		ns.AddSection("鼠标提示")
+		ns.AddCheck("物品鼠标提示显示装等", "在物品名下方第二行显示物品等级", "itemLevelTip")
+
+		ns.AddSection("聊天")
+		ns.AddCheck("聊天刷屏去重", "屏蔽短时间内同一玩家重复刷的同一句话(跨频道)", "chatDedup")
+		ns.AddCheck("聊天广告过滤", "消息包含广告关键词时直接屏蔽(关键词表在 Forever/ChatFilter.lua 顶部)", "chatAdFilter")
+	end)
+end
+
+-- ═══════ 小功能 ═══════
 ns.AddTab("小功能", function()
 -- 没开关的功能列表（原 Options.lua 的"其他功能"提示）
 	if ns.TIPTEXTS and #ns.TIPTEXTS > 0 then
