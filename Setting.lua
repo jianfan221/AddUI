@@ -185,7 +185,7 @@ if WOW_PROJECT_ID == WOW_PROJECT_CAMELOT then
 		ns.AddSection("组队拾取")
 		ns.AddCheck("ROLL投票人数", "组队ROLL时在需求/贪婪/放弃按钮上显示已投人数,悬停显示具体名字", "rollVotes")
 		ns.AddCheck("自动确认ROLL绑定", "需求/贪婪拾取绑定物品时不再弹「拾取后会绑定」确认框,直接确认", "rollAutoConfirm")
-		ns.AddCheck("全需模式", "进入5人本时询问是否全需队\n点「是」则自动需求所有掉落,屏幕顶部出现「退出全需」按钮\n离开5人本自动关闭", "allNeedGroup", function()
+		ns.AddCheck("全需模式", "进入5人本时询问是否全需队\n点「是」则自动需求所有掉落,屏幕顶部出现「退出全需」按钮\n离开5人本自动关闭,也可输入 /allroll 手动弹出询问框", "allNeedGroup", function()
 			if ns.RefreshAllNeed then ns.RefreshAllNeed(true) end
 		end)
 

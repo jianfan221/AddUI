@@ -1,6 +1,7 @@
 -- 全需模式（仅无限服 1.60.1）
 -- 进入 5 人本时询问「进入的是全需队吗」，点是则自动需求所有掉落，
 -- 屏幕正上方贴边出现「退出全需」按钮；离开 5 人本自动取消
+-- 手动触发：/allroll 弹出「全需队」询问框
 local _, ns = ...
 
 if WOW_PROJECT_ID ~= WOW_PROJECT_CAMELOT then return end
@@ -110,3 +111,14 @@ ns.event("CONFIRM_LOOT_ROLL", function(_, rollID, rollType)
 	if type(rollType) ~= "number" then rollType = 1 end
 	pcall(ConfirmLootRoll, rollID, rollType)
 end)
+
+-- 手动触发：/allroll 弹出「全需队」询问框
+SLASH_ALLROLL1 = "/allroll"
+SlashCmdList.ALLROLL = function()
+	if not AddUIDB.allNeedGroup then
+		print("|cff69ccf0AddUI|r 全需模式总开关已关闭，请先在设置中开启")
+		return
+	end
+	asked = true -- 手动弹出过，本次进本不再自动询问
+	askFrame:Show()
+end
