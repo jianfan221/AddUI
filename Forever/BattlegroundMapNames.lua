@@ -93,6 +93,11 @@ local function Refresh()
 		ClearLabels()
 		return
 	end
+	-- 奥山（奥特兰克山谷，地图 ID 1459）点位太密、名字会互相重叠，先整张图不显示
+	if WorldMapFrame:GetMapID() == 1459 then
+		ClearLabels()
+		return
+	end
 	WorldMapFrame:ExecuteOnAllPins(ApplyName)
 end
 ns.RefreshBattlegroundMapNames = Refresh
