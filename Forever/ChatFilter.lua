@@ -16,8 +16,17 @@ local eventList = {
 -- 开关：AddUIDB.chatAdFilter（设置界面 → 无限服 → 聊天）。直接往这个表里加字符串即可
 local AD_KEYWORDS = {
 	"附魔",
-	"全图纸",
+	"FM",
+	"全图",
 	"打手满",
+	"打工满",
+	"想提升",
+	"1g6",
+	"55法",
+	"65法",
+	"100法",
+	"欢迎",
+	"马宏",
 }
 
 -- 过滤回调是 per-chatframe 的（同一条消息每个聊天框各过一遍），
@@ -38,10 +47,11 @@ local function Filter(chatFrame, event, ...)
 	-- 自己说的话不拦：按 GUID 判断（跨服名字带 "-服务器"、重名都不受影响）；拿不到 GUID 就按"不是自己"处理
 	if UnitGUID and not IsSecret(guid) and guid and guid ~= "" and guid == UnitGUID("player") then return end
 
-	-- 广告过滤：命中关键词整条丢弃（开关 AddUIDB.chatAdFilter）
+	-- 广告过滤：命中关键词整条丢弃（开关 AddUIDB.chatAdFilter）。两边转小写，不区分大小写
 	if AddUIDB and AddUIDB.chatAdFilter then
+		local lower = string.lower(text)
 		for _, kw in ipairs(AD_KEYWORDS) do
-			if string.find(text, kw, 1, true) then
+			if string.find(lower, string.lower(kw), 1, true) then
 				return true
 			end
 		end
