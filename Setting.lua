@@ -169,6 +169,9 @@ end)
 -- ═══════ 无限服 ═══════（仅无限服客户端显示）
 if WOW_PROJECT_ID == WOW_PROJECT_CAMELOT then
 	ns.AddTab("无限服", function()
+		ns.AddSection("角色面板")
+		ns.AddCheck("角色面板显示物品等级", "在右侧属性栏顶部显示当前装备等级", "paperDollItemLevel")
+
 		ns.AddSection("寻求组队")
 		ns.AddCheck("LFG增强", "备注显示/一键密语/退队按钮/职责图标/成员排序等", "lfgEnhance")
 		ns.AddCheck("LFG列表排序", "自己发布的置顶、队伍/个人优先等\n战斗中/遭遇战/战场会暂时禁用搜索(列表为空),脱战后自动恢复", "lfgSort")

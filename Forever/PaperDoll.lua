@@ -6,7 +6,10 @@ ns.tips("角色面板属性栏显示物品等级")
 -- 不碰 ScrollBox 的数据（SetDataProvider 会重建所有行并重新 Init，里面比较秘密值，
 -- 由插件执行就会报 "attempt to compare a secret number value (tainted by AddUI)"）。
 -- 改为：把 ScrollBox 整体下移，在顶部自绘一行自己的装等文字。
+-- 开关：AddUIDB.paperDollItemLevel（设置界面 → 无限服 → 角色面板，默认开）
 local ROW_HEIGHT = 20
+local SCROLLBOX_TOP_Y = -8				-- 原版 ScrollBox 顶部偏移（CharacterFrame.xml：TOPLEFT 10, -8）
+local SCROLLBOX_TOP_Y_WITH_ROW = -6 - ROW_HEIGHT - 2	-- 装等行占了顶部后 ScrollBox 的下移偏移
 
 local function CreateItemLevelRow(pane)
 	local fs = CreateFrame("Frame", nil, pane)
@@ -37,23 +40,34 @@ local function CreateItemLevelRow(pane)
 	end)
 	fs:SetScript("OnLeave", GameTooltip_Hide)
 
-	-- 滚动列表整体下移，给装等腾出顶部位置
-	local scrollBox = pane.ScrollBox
-	scrollBox:ClearAllPoints()
-	scrollBox:SetPoint("TOPLEFT", 10, -6 - ROW_HEIGHT - 2)
-	scrollBox:SetPoint("BOTTOMRIGHT", -30, 30)
-
 	return fs
+end
+
+-- 开关启用：显示装等行并把 ScrollBox 下移；关闭：隐藏装等行并还原 ScrollBox 位置
+local function ApplyItemLevelLayout(pane, showRow)
+	if showRow and not pane.itemLevelRow then
+		pane.itemLevelRow = CreateItemLevelRow(pane)
+	end
+	if pane.itemLevelShown ~= showRow then
+		pane.itemLevelShown = showRow
+		local scrollBox = pane.ScrollBox
+		scrollBox:ClearAllPoints()
+		scrollBox:SetPoint("TOPLEFT", 10, showRow and SCROLLBOX_TOP_Y_WITH_ROW or SCROLLBOX_TOP_Y)
+		scrollBox:SetPoint("BOTTOMRIGHT", -30, 30)
+	end
+	if pane.itemLevelRow then
+		pane.itemLevelRow:SetShown(showRow)
+	end
 end
 
 local function UpdateItemLevel()
 	local pane = CharacterStatsPaneScrollBox
 	if not pane then return end
+	local enabled = AddUIDB and AddUIDB.paperDollItemLevel
+	ApplyItemLevelLayout(pane, enabled)
+	if not enabled then return end
 	local row = pane.itemLevelRow
-	if not row then
-		row = CreateItemLevelRow(pane)
-		pane.itemLevelRow = row
-	end
+	if not row then return end
 
 	local avgItemLevel, avgItemLevelEquipped = GetAverageItemLevel()
 	avgItemLevel = avgItemLevel or 0
