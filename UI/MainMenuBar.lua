@@ -1,4 +1,23 @@
 ﻿local _,ns = ...
+
+--无限服竖版背包栏：钥匙链按钮的框体材质没绕按钮中心旋转、钥匙图片也没跟着转，编辑模式背包「方位」= 垂直时统一摆正
+if WOW_PROJECT_ID == WOW_PROJECT_CAMELOT and KeyRingButton then
+	local function FixKeyring()
+		if not BagsBar:DoesSettingValueEqual(Enum.EditModeBagsSetting.Orientation, Enum.BagsOrientation.Vertical) then return end
+		local preW, preH = KeyRingButton:GetHeight(), KeyRingButton:GetWidth()
+		for _, tex in ipairs({ KeyRingButton:GetNormalTexture(), KeyRingButton:GetPushedTexture(), KeyRingButton:GetHighlightTexture(), KeyRingButton.icon }) do
+			tex:ClearAllPoints()
+			tex:SetPoint("CENTER", KeyRingButton, "CENTER")
+			tex:SetSize(preW, preH)
+			tex:SetRotation(math.pi / 2)
+		end
+	end
+	--背包更新/BagsBar重排都会把材质锚点重设回左上角，挂上钩子保持摆正
+	hooksecurefunc(KeyRingButton, "UpdateTextures", FixKeyring)
+	hooksecurefunc(BagsBar, "Layout", FixKeyring)
+	FixKeyring()
+end
+
 ns.event("PLAYER_ENTERING_WORLD", function()
 if C_AddOns.IsAddOnLoaded("Dominos") then return end
 if C_AddOns.IsAddOnLoaded("Bartender4") then return end
