@@ -45,6 +45,8 @@ ns.Defaults = {
 	allNeedGroup = true, -- 全需模式(仅无限服)
 	lfgEnhance = true, -- 无限服寻求组队增强(备注/密语/退队按钮/职责图标/鼠标提示成员排序等)
 	lfgSort = true, -- 无限服寻求组队列表排序(战斗中/遭遇战/战场暂时禁用搜索)
+	lfgBrowseCategory = 0, -- 无限服寻求组队-浏览面板上次选中的分类ID(0=未选过)
+	lfgBrowseActivity = {}, -- 无限服寻求组队-浏览面板上次选中的活动过滤ID列表
 	itemLevelTip = true, -- 无限服物品鼠标提示第二行显示物品等级
 	chatDedup = true, -- 无限服聊天刷屏去重(屏蔽短时间内同一玩家重复刷屏)
 	chatAdFilter = true, -- 无限服聊天广告过滤(含关键词直接屏蔽)

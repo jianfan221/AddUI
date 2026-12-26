@@ -283,35 +283,123 @@ local function HookListingPlaystyle()
 	view:HookScript("OnShow", AutoSelectPlaystyle)
 end
 
--- 浏览面板的「分类」下拉框没选东西时，自动选「地下城」（分类 ID 2，见 LFGVanilla_Constants.lua 的 LFGLISTING_DUNGEON_CATEGORY_ID）
+-- 浏览面板的两个下拉框（分类 / 活动过滤）记住上次选择：存 DB，下次打开自动选回
+-- 分类 ID 2 = 地下城（见 LFGVanilla_Constants.lua 的 LFGLISTING_DUNGEON_CATEGORY_ID）
 local DUNGEON_CATEGORY_ID = 2
+local restoringBrowseFilters = false
 
-local function AutoSelectDungeonCategory(frame)
+local function SaveBrowseFilters()
+	if restoringBrowseFilters then return end
 	if not (AddUIDB and AddUIDB.lfgEnhance) then return end
-	local dropdown = frame and frame.CategoryDropdown
-	if not dropdown or dropdown:GetValue() ~= 0 then return end
-	-- 确认地下城分类当前确实可选（该分类下要有活动，否则下拉框里根本不会列出它）
-	local available = false
-	for _, id in ipairs(C_LFGList.GetAvailableCategories() or {}) do
-		if id == DUNGEON_CATEGORY_ID and LFGUtil_GetFilteredActivities and #LFGUtil_GetFilteredActivities(id) > 0 then
-			available = true
-			break
+	local frame = LFGBrowseFrame
+	if not frame or not frame.CategoryDropdown or not frame.ActivityDropdown then return end
+	local category = frame.CategoryDropdown:GetValue() or 0
+	-- 分类为 0 是暴雪自己的 Reset（面板打开时 ActivityDropdown 的菜单生成器在没选分类时会调 ValueReset），
+	-- 不是用户选择，绝不能覆盖已保存的值，否则还原前就被清空了
+	if category <= 0 then return end
+	AddUIDB.lfgBrowseCategory = category
+	local activities = {}
+	local selected = frame.ActivityDropdown.selectedValues
+	if type(selected) == "table" then
+		for i = 1, #selected do
+			activities[i] = selected[i]
 		end
 	end
-	if not available then return end
-	dropdown:SetValue(DUNGEON_CATEGORY_ID)
-	-- 跟手动在下拉里点选一样：重置活动过滤并触发搜索
-	if LFGBrowseCategoryButton_OnClick then
-		LFGBrowseCategoryButton_OnClick()
+	AddUIDB.lfgBrowseActivity = activities
+end
+
+local function ActivitiesMatch(a, b)
+	if #a ~= #b then return false end
+	if #a == 0 then return true end
+	local set = {}
+	for i = 1, #a do
+		set[a[i]] = true
+	end
+	for i = 1, #b do
+		if not set[b[i]] then return false end
+	end
+	return true
+end
+
+local function RestoreBrowseFilters(frame)
+	if not (AddUIDB and AddUIDB.lfgEnhance) then return end
+	local categoryDropdown = frame and frame.CategoryDropdown
+	local activityDropdown = frame and frame.ActivityDropdown
+	if not categoryDropdown or not activityDropdown then return end
+
+	-- 当前真正可选的分类（该分类下要有活动，否则下拉框里根本不会列出它）
+	local availableCategories = {}
+	for _, id in ipairs(C_LFGList.GetAvailableCategories() or {}) do
+		if LFGUtil_GetFilteredActivities and #LFGUtil_GetFilteredActivities(id) > 0 then
+			availableCategories[id] = true
+		end
+	end
+
+	restoringBrowseFilters = true
+	local changed = false
+
+	-- 用上次保存的分类；没保存过（或已不可选）时退回旧行为：没选过就默认选地下城
+	local category = tonumber(AddUIDB.lfgBrowseCategory)
+	if not (category and availableCategories[category]) then
+		category = nil
+	end
+	if not category and categoryDropdown:GetValue() == 0 and availableCategories[DUNGEON_CATEGORY_ID] then
+		category = DUNGEON_CATEGORY_ID
+	end
+	if category and categoryDropdown:GetValue() ~= category then
+		categoryDropdown:SetValue(category)
+		changed = true
+	end
+
+	-- 还原该分类下仍然存在的活动过滤
+	local currentCategory = categoryDropdown:GetValue()
+	local desiredActivities = {}
+	if currentCategory and currentCategory > 0 then
+		local valid = {}
+		for _, id in ipairs(LFGUtil_GetFilteredActivities(currentCategory) or {}) do
+			valid[id] = true
+		end
+		local saved = AddUIDB.lfgBrowseActivity
+		if type(saved) == "table" then
+			for i = 1, #saved do
+				if valid[saved[i]] then
+					desiredActivities[#desiredActivities + 1] = saved[i]
+				end
+			end
+		end
+	end
+	if not ActivitiesMatch(desiredActivities, activityDropdown.selectedValues or {}) then
+		activityDropdown:ValueReset()
+		for _, id in ipairs(desiredActivities) do
+			activityDropdown:ValueSetSelected(id, true)
+		end
+		changed = true
+	end
+	activityDropdown:SetEnabled(currentCategory ~= nil and currentCategory > 0)
+	restoringBrowseFilters = false
+
+	-- 状态确实变了才发起搜索（跟手动选完一样），避免每次打开面板都重复搜索
+	if changed and LFGBrowse_DoSearch then
+		LFGBrowse_DoSearch()
 	end
 end
 
-local function HookBrowseDungeon()
-	if ns.browseDungeonHooked then return end
+local function HookBrowseFilters()
+	if ns.browseFiltersHooked then return end
 	local frame = LFGBrowseFrame
-	if not frame then return end
-	ns.browseDungeonHooked = true
-	frame:HookScript("OnShow", AutoSelectDungeonCategory)
+	if not frame or not frame.CategoryDropdown or not frame.ActivityDropdown then return end
+	ns.browseFiltersHooked = true
+	local activityDropdown = frame.ActivityDropdown
+	if type(activityDropdown.ValueSetSelected) == "function" then
+		ns.hook(activityDropdown, "ValueSetSelected", SaveBrowseFilters)
+	end
+	if type(activityDropdown.ValueReset) == "function" then
+		ns.hook(activityDropdown, "ValueReset", SaveBrowseFilters)
+	end
+	if type(LFGBrowseCategoryButton_OnClick) == "function" then
+		ns.hook("LFGBrowseCategoryButton_OnClick", SaveBrowseFilters)
+	end
+	frame:HookScript("OnShow", RestoreBrowseFilters)
 end
 
 ns.event("ADDON_LOADED", function(event, addon)
@@ -320,11 +408,11 @@ ns.event("ADDON_LOADED", function(event, addon)
 		HookWhoList()
 		AddLeaveButton()
 		HookListingPlaystyle()
-		HookBrowseDungeon()
+		HookBrowseFilters()
 	end
 end)
 HookVanillaLFG()
 HookWhoList()
 AddLeaveButton()
 HookListingPlaystyle()
-HookBrowseDungeon()
+HookBrowseFilters()
