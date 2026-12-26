@@ -168,7 +168,7 @@ SCV("statusText",1) --状态文字
     SCV("doNotFlashLowHealthWarning",1) --生命值过低时不闪烁屏幕
     SCV("lossOfControl",1) --失控警报
 	SCV("enableFloatingCombatText",  0)	--滚动战斗记录
-	SCV("enableMouseoverCast", 1)--鼠标悬停施法
+	SCV("enableMouseoverCast", 0)--鼠标悬停施法
 	SCV("autoSelfCast",1) --自动自我施法
 
 
