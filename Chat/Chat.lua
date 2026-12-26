@@ -1,4 +1,14 @@
 ﻿local _,ns = ...
+-- 12.0：从插件上下文直接调暴雪聊天函数会把聊天框/属性/表污染（execution tainted by 'AddUI'），
+-- 之后暴雪自己的 UpdateHeader 对秘密值做算术就会报错。统一用 securecallfunction 让暴雪代码在安全上下文执行。
+local function SC(name) return function(...) return securecallfunction(_G[name], ...) end end
+local FCF_ResetChatWindows = SC("FCF_ResetChatWindows")
+local FCF_OpenNewWindow = SC("FCF_OpenNewWindow")
+local FCF_DockUpdate = SC("FCF_DockUpdate")
+local ChatFrame_RemoveAllChannels = SC("ChatFrame_RemoveAllChannels")
+local ChatFrame_RemoveAllMessageGroups = SC("ChatFrame_RemoveAllMessageGroups")
+local ChatFrame_AddMessageGroup = SC("ChatFrame_AddMessageGroup")
+local SetChatColorNameByClass = SC("SetChatColorNameByClass")
 ns.event("PLAYER_LOGIN", function()
 if not AddUIDB.chatm then return end
 

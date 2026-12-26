@@ -75,15 +75,15 @@ function ChatEdit_CustomTabPressed(self)
         
         if (i) then
             local channelNum = string.sub(channelType, j + 1)
-            self:SetAttribute("channelTarget", tonumber(channelNum))
-            self:SetAttribute("chatType", "CHANNEL")
+            securecallfunction(self.SetAttribute, self, "channelTarget", tonumber(channelNum))
+            securecallfunction(self.SetAttribute, self, "chatType", "CHANNEL")
         else
-            self:SetAttribute("chatType", channelType)
-            self:SetAttribute("channelTarget", nil)
+            securecallfunction(self.SetAttribute, self, "chatType", channelType)
+            securecallfunction(self.SetAttribute, self, "channelTarget", nil)
         end
         
         if type(ChatEdit_UpdateHeader) == "function" then
-            pcall(ChatEdit_UpdateHeader, self)
+            pcall(securecallfunction, ChatEdit_UpdateHeader, self)
         end
         return true
     end
