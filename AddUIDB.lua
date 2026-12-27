@@ -44,6 +44,7 @@ ns.Defaults = {
 	rollAutoConfirm = true, -- ROLL绑定确认自动点确定(仅无限服)
 	allNeedGroup = true, -- 全需模式(仅无限服)
 	lfgEnhance = true, -- 无限服寻求组队增强(备注/密语/退队按钮/职责图标/鼠标提示成员排序等)
+	lfgMapHop = true, -- 无限服寻求组队标题栏「求位面」按钮(本地图求切位面,进队后2秒自动退队)
 	lfgSort = true, -- 无限服寻求组队列表排序(战斗中/遭遇战/战场暂时禁用搜索)
 	lfgBrowseCategory = 0, -- 无限服寻求组队-浏览面板上次选中的分类ID(0=未选过)
 	lfgBrowseActivity = {}, -- 无限服寻求组队-浏览面板上次选中的活动过滤ID列表

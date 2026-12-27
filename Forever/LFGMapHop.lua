@@ -1,0 +1,624 @@
+local _, ns = ...
+
+-- 无限服（Camelot）寻求组队：标题栏右上角「求位面」按钮 —— 本地图求切位面（只做求切方）
+-- 走「互助切位面(HuZhuLayer)」的图频求切协议：注册同一插件消息前缀 HZL，把 Q 发到「互助位面+地图名+规则类型」自建频道。
+-- 装了那个插件的同图玩家收到 Q 会自动组你；进队后发 D 让其他候选人停手，2 秒后自动退队。没有冷却。
+if WOW_PROJECT_ID ~= WOW_PROJECT_CAMELOT then return end
+
+local ADDON_PREFIX = "HZL"       -- 对方的插件消息前缀
+local PROTO_VERSION = "1.1.533"  -- Q 第 2 段版本号（对方只记账，不拦）
+local CHANNEL_PREFIX = "互助位面"
+local LEAVE_AFTER = 2            -- 进队后自动退队延迟（秒）
+local WAIT_NONE = 60             -- 没人组最长等待（秒）
+local JOIN_POLL = 0.15           -- 加入频道后隔多久查一次频道列表（秒）
+local JOIN_WAIT = 5              -- 一个频道名最多等多久进好（秒）
+
+-- 地图号 → 频道用地名（与互助切位面的 MAP_CHANNEL_ZONES 保持一致，频道名才对得上）
+local ZONE_NAMES = {
+	[1411] = "杜隆塔尔", [1412] = "莫高雷", [1413] = "贫瘠之地",
+	[1416] = "奥特兰克山脉", [1417] = "阿拉希高地", [1418] = "荒芜之地",
+	[1419] = "诅咒之地", [1420] = "提瑞斯法林地", [1421] = "银松森林",
+	[1422] = "西瘟疫之地", [1423] = "东瘟疫之地", [1424] = "希尔斯布莱德丘陵",
+	[1425] = "辛特兰", [1426] = "丹莫罗", [1427] = "灼热峡谷",
+	[1428] = "燃烧平原", [1429] = "艾尔文森林", [1430] = "逆风小径",
+	[1431] = "暮色森林", [1432] = "洛克莫丹", [1433] = "赤脊山",
+	[1434] = "荆棘谷", [1435] = "悲伤沼泽", [1436] = "西部荒野",
+	[1437] = "湿地", [1438] = "泰达希尔", [1439] = "黑海岸",
+	[1440] = "灰谷", [1441] = "千针石林", [1442] = "石爪山脉",
+	[1443] = "凄凉之地", [1444] = "菲拉斯", [1445] = "尘泥沼泽",
+	[1446] = "塔纳利斯", [1447] = "艾萨拉", [1448] = "费伍德森林",
+	[1449] = "安戈洛环形山", [1450] = "月光林地", [1451] = "希利苏斯",
+	[1452] = "冬泉谷", [1453] = "暴风城", [1454] = "奥格瑞玛",
+	[1455] = "铁炉堡", [1456] = "雷霆崖", [1457] = "达纳苏斯",
+	[1458] = "幽暗城",
+}
+local CAPITAL_MAP_IDS = { [1453] = true, [1454] = true, [1455] = true, [1456] = true, [1457] = true, [1458] = true }
+
+-- 提示同时走聊天框和屏幕中间黄字（UIErrorsFrame）
+local function Print(msg)
+	print("|cff69ccf0AddUI|r " .. msg)
+	pcall(function()
+		UIErrorsFrame:AddExternalWarningMessage(msg)
+	end)
+end
+
+local function strHash(s)
+	local h = 5381
+	s = tostring(s or "")
+	for i = 1, #s do
+		h = (h * 33 + s:byte(i)) % 2147483647
+	end
+	return h
+end
+
+-- 普通可读字符串（受限时的秘密值不能拿来 substr/比较）
+local function Readable(v)
+	if type(v) ~= "string" or v == "" then return false end
+	local secret = false
+	pcall(function()
+		if issecretvalue and issecretvalue(v) then secret = true end
+	end)
+	return not secret
+end
+
+-- 频道列表里的名字可能带「5. 」序号前缀
+local function BareName(name)
+	if type(name) ~= "string" or name == "" then return nil end
+	return (name:gsub("^%d+%.%s*", ""))
+end
+
+local function MyFullName()
+	local out
+	pcall(function()
+		local real = GetRealmName and GetRealmName() or nil
+		local function join(a, b)
+			if not Readable(a) then return nil end
+			if a:find(" ", 1, true) then return a end
+			if not Readable(b) or b == real then return nil end
+			return a .. " " .. b
+		end
+		if UnitFullName then out = join(UnitFullName("player")) end
+		if not out and UnitName then out = join(UnitName("player")) end
+		if not out and GetUnitName then
+			local g = GetUnitName("player", false)
+			if Readable(g) and g:find(" ", 1, true) then out = g end
+		end
+	end)
+	return out or ""
+end
+
+-- 规则类型标签（PVE/PVP/RP/...），结果要与对方的 HopRulesetTag 一致
+local function RulesetTag()
+	local hc, pvp, rp
+	pcall(function()
+		if not (C_GameRules and C_GameRules.IsGameRuleActive and Enum and Enum.GameRule) then return end
+		local ev = Enum.GameRule
+		local function on(rule)
+			if rule == nil then return nil end
+			local ok, v = pcall(C_GameRules.IsGameRuleActive, rule)
+			if not ok then return nil end
+			if v == true then return true end
+			if v == false then return false end
+			return nil
+		end
+		hc = on(ev.HardcoreRuleset)
+		pvp = on(ev.PvPRuleset)
+		rp = on(ev.RPRuleset)
+	end)
+	if hc == nil or pvp == nil or rp == nil then return "" end
+	if hc then
+		if pvp and rp then return "HCRPPVP" end
+		if pvp then return "HCPVP" end
+		if rp then return "HCRP" end
+		return "HC"
+	end
+	if pvp and rp then return "RPPVP" end
+	if pvp then return "PVP" end
+	if rp then return "RP" end
+	return "PVE"
+end
+
+-- 户外大地图（Zone 级）的规范化地图号；帮手拿 Q 第 4 段和它自己的这个比「是不是同一张图」
+local function CanonMapId(mapId)
+	mapId = tonumber(mapId) or 0
+	if mapId <= 0 then return 0 end
+	if CAPITAL_MAP_IDS[mapId] then return mapId end
+	local zone = (Enum and Enum.UIMapType and Enum.UIMapType.Zone) or 3
+	local continent = (Enum and Enum.UIMapType and Enum.UIMapType.Continent) or 2
+	local cur = mapId
+	for _ = 1, 8 do
+		local info = C_Map and C_Map.GetMapInfo and C_Map.GetMapInfo(cur)
+		if not info then break end
+		local mt = tonumber(info.mapType)
+		if mt == zone then return cur end
+		if mt and mt <= continent then break end
+		local parent = tonumber(info.parentMapID) or 0
+		if parent <= 0 then
+			if mt and mt > continent then return cur end
+			break
+		end
+		cur = parent
+	end
+	return 0
+end
+
+local function ChannelNameFor(canon, rulesetTag)
+	local zname = ZONE_NAMES[canon]
+	if not zname then
+		local text
+		pcall(function()
+			text = (GetRealZoneText and GetRealZoneText()) or (GetZoneText and GetZoneText())
+		end)
+		if Readable(text) then
+			zname = text:gsub("[%s%-]", "")
+		end
+	end
+	if not zname or zname == "" then return nil end
+	return CHANNEL_PREFIX .. zname .. (rulesetTag or "")
+end
+
+local function CurChannelName()
+	local mapId = C_Map and C_Map.GetBestMapForUnit and tonumber(C_Map.GetBestMapForUnit("player")) or 0
+	local canon = CanonMapId(mapId)
+	if canon <= 0 then return nil end
+	return ChannelNameFor(canon, RulesetTag())
+end
+
+local function FindChannelId(want)
+	if not want then return 0 end
+	local found = 0
+	pcall(function()
+		local list = { GetChannelList() }
+		local i = 1
+		while i <= #list do
+			local id, name, third = list[i], list[i + 1], list[i + 2]
+			if type(id) == "number" and type(name) == "string" then
+				-- 第三段如果是布尔值，true = 灰频道（不能发）；灰的不算可用
+				if BareName(name) == want and third ~= true then
+					found = id
+					break
+				end
+				-- 每个频道 2 段（id,名）或 3 段（id,名,其它），第三段是数字说明已是下一个频道的 id
+				if type(third) == "number" then
+					i = i + 2
+				else
+					i = i + 3
+				end
+			else
+				i = i + 1
+			end
+		end
+	end)
+	return found
+end
+
+local uncheckedChannels = {}
+local function UncheckChannel(name)
+	if uncheckedChannels[name] then return end
+	uncheckedChannels[name] = true
+	C_Timer.After(0.5, function()
+		local cf = _G.ChatFrame1 or DEFAULT_CHAT_FRAME
+		pcall(function()
+			if cf and cf.SetChannelEnabled then
+				cf:SetChannelEnabled(name, false)
+			elseif cf and cf.RemoveChannel then
+				cf:RemoveChannel(name)
+			elseif ChatFrame_RemoveChannel and cf then
+				ChatFrame_RemoveChannel(cf, name)
+			end
+		end)
+	end)
+end
+
+local joinedByUs = {}
+local function JoinChannel(name)
+	local frameId = 1
+	local cf = _G.ChatFrame1 or DEFAULT_CHAT_FRAME
+	if cf and cf.GetID then frameId = cf:GetID() or 1 end
+	local ok = false
+	pcall(function()
+		if JoinPermanentChannel then
+			JoinPermanentChannel(name, nil, frameId)
+			ok = true
+		elseif JoinChannelByName then
+			JoinChannelByName(name, nil, frameId)
+			ok = true
+		end
+	end)
+	if ok then
+		joinedByUs[name] = true
+		UncheckChannel(name)
+	end
+	return ok
+end
+
+-- pending = 正在进行中的求切（等待被组 / 已进组等退队）
+local pending
+local leaveStaleChannels = function() end -- 退别的图遗留频道，定义在后面；只在点按钮（硬件事件）里调
+
+local function SendChanHop(state, channelId)
+	local me = MyFullName()
+	local ticket = tostring(time() % 1000000) .. string.format("%04d", math.random(0, 9999)) .. string.format("%02d", strHash(me) % 100)
+	local fac = "?"
+	pcall(function()
+		local f = UnitFactionGroup and UnitFactionGroup("player")
+		if f == "Alliance" then
+			fac = "A"
+		elseif f == "Horde" then
+			fac = "H"
+		end
+	end)
+	local gtag = ""
+	pcall(function()
+		local g = GetGuildInfo and GetGuildInfo("player")
+		if Readable(g) then
+			gtag = "g" .. tostring(strHash(g) % 1000000)
+		end
+	end)
+	-- Q|版本|单号|地图号|阵营|公会tag|最近帮过(空)|规则类型tag|层号(空，认不了层号)
+	local msg = table.concat({
+		"Q",
+		PROTO_VERSION,
+		ticket,
+		tostring(state.mapId),
+		fac,
+		gtag,
+		"",
+		state.rulesetTag or "",
+		"",
+	}, "|")
+	local result
+	local ok = pcall(function()
+		result = C_ChatInfo.SendAddonMessage(ADDON_PREFIX, msg, "CHANNEL", channelId)
+	end)
+	if not ok or (result ~= nil and result ~= 0) then
+		if pending == state then pending = nil end
+		Print("求切消息没发出去（" .. (ok and tostring(result) or "出错") .. "），稍后再试")
+		return
+	end
+	state.ticket = ticket
+	state.channelId = channelId
+	Print("已在本图互助频道求切位面，等同图的人组你…")
+end
+
+local function StartHop()
+	if not (AddUIDB and AddUIDB.lfgMapHop) then return end
+	-- 在按钮点击（硬件事件）里顺手退掉别的图遗留的互助频道：LeaveChannelByName 是受保护函数，
+	-- 在定时器/事件回调里调会被 ADDON_ACTION_BLOCKED，只有在玩家点击时调才允许
+	leaveStaleChannels()
+	if pending then
+		Print("正在求切位面，请稍候")
+		return
+	end
+	if IsInGroup and IsInGroup() then
+		Print("请先离队再求切位面")
+		return
+	end
+	if IsInInstance and select(2, IsInInstance()) ~= "none" then
+		Print("副本里不能求切")
+		return
+	end
+	if UnitOnTaxi and UnitOnTaxi("player") then
+		Print("飞行中不能求切")
+		return
+	end
+	local mapId = C_Map and C_Map.GetBestMapForUnit and tonumber(C_Map.GetBestMapForUnit("player")) or 0
+	local canon = CanonMapId(mapId)
+	local tag = RulesetTag()
+	local cname = canon > 0 and ChannelNameFor(canon, tag) or nil
+	if not cname then
+		Print("当前地图不能求切位面")
+		return
+	end
+
+	local state = { mapId = canon, rulesetTag = tag, channelName = cname }
+	pending = state
+
+	local names = { cname, cname .. "1", cname .. "2" }
+	local function tryJoin(i)
+		if pending ~= state then return end
+		-- 先前试过的名字可能这会儿才进好
+		for k = 1, i - 1 do
+			local idK = FindChannelId(names[k])
+			if idK > 0 then
+				state.channelName = names[k]
+				SendChanHop(state, idK)
+				return
+			end
+		end
+		local name = names[i]
+		if not name then
+			pending = nil
+			Print("本图互助频道暂时加不上，稍后再试")
+			return
+		end
+		local id = FindChannelId(name)
+		if id > 0 then
+			state.channelName = name
+			SendChanHop(state, id)
+			return
+		end
+		if not JoinChannel(name) then
+			tryJoin(i + 1)
+			return
+		end
+		-- 进频道可能要一两秒：先给个立刻的提示，再 0.15 秒查一次，频道一进好马上发 Q
+		Print("正在进入本图互助频道…")
+		local tried = 0
+		local maxTries = math.floor(JOIN_WAIT / JOIN_POLL + 0.5)
+		local function poll()
+			if pending ~= state then return end
+			local id2 = FindChannelId(name)
+			if id2 > 0 then
+				state.channelName = name
+				SendChanHop(state, id2)
+				return
+			end
+			tried = tried + 1
+			if tried >= maxTries then
+				tryJoin(i + 1)
+				return
+			end
+			C_Timer.After(JOIN_POLL, poll)
+		end
+		C_Timer.After(JOIN_POLL, poll)
+	end
+	tryJoin(1)
+
+	C_Timer.After(WAIT_NONE, function()
+		if pending == state and not state.joined then
+			pending = nil
+			Print("本图互助频道暂时没人接，稍后再试")
+		end
+	end)
+end
+
+local function DismissInvitePopup()
+	pcall(function()
+		if StaticPopup_Hide then
+			StaticPopup_Hide("PARTY_INVITE")
+			StaticPopup_Hide("PARTY_INVITE_XREALM")
+		end
+	end)
+	pcall(function()
+		local n = _G.STATICPOPUP_NUMDIALOGS or 4
+		for i = 1, n do
+			local f = _G["StaticPopup" .. i]
+			if f and f.IsShown and f:IsShown() then
+				local which = f.which
+				if which == "PARTY_INVITE" or which == "PARTY_INVITE_XREALM" then
+					f:Hide()
+				end
+			end
+		end
+	end)
+end
+
+-- 对方认领（C|单号|求切人|帮手）时提示一声
+ns.event("CHAT_MSG_ADDON", function(_, prefix, msg, channel)
+	local p = pending
+	if not p or not p.ticket or p.claimed then return end
+	if prefix ~= ADDON_PREFIX or channel ~= "CHANNEL" then return end
+	if type(msg) ~= "string" or msg:sub(1, 2) ~= "C|" then return end
+	local tk = string.match(msg, "^C|([^|]*)|")
+	if tk == p.ticket then
+		p.claimed = true
+		Print("有人接单了，正在组你…")
+	end
+end)
+
+-- 求切中来的邀请：先在事件里同步接，AcceptGroup 在事件外可能被拦
+ns.event("PARTY_INVITE_REQUEST", function(_, inviter)
+	local p = pending
+	if not p or p.joined then return end
+	if IsInGroup and IsInGroup() then return end
+	p.inviteAccepted = true
+	if type(inviter) == "string" then p.inviter = inviter end
+	local function accept()
+		if pending ~= p or p.joined then return end
+		if IsInGroup and IsInGroup() then
+			DismissInvitePopup()
+			return
+		end
+		pcall(AcceptGroup)
+		DismissInvitePopup()
+	end
+	accept()
+	for i = 1, 6 do
+		C_Timer.After(i * 0.15, accept)
+	end
+end)
+
+local function SendDone(state)
+	local id = state.channelId or FindChannelId(state.channelName)
+	if not id or id <= 0 then return end
+	-- D|单号|自己全名|邀请人，让同图其他候选人停手
+	local msg = "D|" .. tostring(state.ticket or "") .. "|" .. MyFullName() .. "|" .. (state.inviter or "")
+	pcall(function()
+		C_ChatInfo.SendAddonMessage(ADDON_PREFIX, msg, "CHANNEL", id)
+	end)
+end
+
+local function OnGroupChanged()
+	local p = pending
+	if not p or p.joined then return end
+	if not (IsInGroup and IsInGroup()) then return end
+	if not p.inviteAccepted then
+		-- 自己进了别的队伍：取消本次求切，不动别人的队伍
+		pending = nil
+		return
+	end
+	p.joined = true
+	SendDone(p)
+	Print("已进组，2 秒后自动退队")
+	C_Timer.After(LEAVE_AFTER, function()
+		if pending == p then pending = nil end
+		if IsInGroup and IsInGroup() then
+			if C_PartyInfo and C_PartyInfo.LeaveParty then
+				pcall(C_PartyInfo.LeaveParty)
+			elseif LeaveParty then
+				pcall(LeaveParty)
+			end
+		end
+	end)
+end
+ns.event("GROUP_ROSTER_UPDATE", OnGroupChanged)
+
+-- 同图频道族：主名本身，或主名后接数字的备用名（对方插件的备用名规则）
+local function IsSameMapFamily(name, base)
+	if not name or not base then return false end
+	if name == base then return true end
+	if name:sub(1, #base) ~= base then return false end
+	local digits = name:sub(#base + 1)
+	return #digits > 0 and digits:match("^%d+$") ~= nil
+end
+
+-- 只退别的图遗留的「互助位面*」频道；同图频道（含对方插件加的备用名）不动。
+-- LeaveChannelByName 是受保护函数，只能在硬件事件（玩家点击）里调；别在事件/定时器里调，否则报 ADDON_ACTION_BLOCKED
+local function LeaveStaleChannels()
+	if InCombatLockdown and InCombatLockdown() then return end
+	if IsInInstance and select(2, IsInInstance()) ~= "none" then return end
+	local cname = CurChannelName()
+	if not cname then return end
+	local toLeave = {}
+	pcall(function()
+		local list = { GetChannelList() }
+		local i = 1
+		while i <= #list do
+			local id, name, third = list[i], list[i + 1], list[i + 2]
+			if type(id) == "number" and type(name) == "string" then
+				local b = BareName(name)
+				if b and b:sub(1, #CHANNEL_PREFIX) == CHANNEL_PREFIX and not IsSameMapFamily(b, cname) then
+					toLeave[#toLeave + 1] = b
+				end
+				if type(third) == "number" then
+					i = i + 2
+				else
+					i = i + 3
+				end
+			else
+				i = i + 1
+			end
+		end
+	end)
+	for _, b in ipairs(toLeave) do
+		pcall(LeaveChannelByName, b)
+		joinedByUs[b] = nil
+	end
+	for name in pairs(joinedByUs) do
+		if not IsSameMapFamily(name, cname) then
+			pcall(LeaveChannelByName, name)
+			joinedByUs[name] = nil
+		end
+	end
+end
+leaveStaleChannels = LeaveStaleChannels
+
+-- 进新图/登录后先把本图互助频道加好：点「切位面」时频道已经在里面，第一次点就能立刻发
+local function EnsureChannel()
+	if not (AddUIDB and AddUIDB.lfgMapHop) then return end
+	if IsInInstance and select(2, IsInInstance()) ~= "none" then return end
+	local cname = CurChannelName()
+	if not cname then return end
+	if FindChannelId(cname) == 0 then
+		JoinChannel(cname)
+	end
+end
+
+ns.event("PLAYER_ENTERING_WORLD", function()
+	C_Timer.After(2, function()
+		if not pending then EnsureChannel() end
+	end)
+end)
+ns.event("ZONE_CHANGED_NEW_AREA", function()
+	pending = nil
+	-- 不在切图事件里直接调频道接口，稍等一下再进本图互助频道
+	C_Timer.After(1.5, function()
+		if not pending then EnsureChannel() end
+	end)
+end)
+
+if C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix then
+	pcall(C_ChatInfo.RegisterAddonMessagePrefix, ADDON_PREFIX)
+end
+
+local hopButtons = {}
+
+-- 标题栏风格的细金边小按钮（深色半透明底 + 1px 金边 + 金字，悬停提亮），不用 UIPanelButtonTemplate 那套厚重按钮框
+local function NewHopButton(parent)
+	local btn = CreateFrame("Button", nil, parent)
+	btn:SetSize(64, 18)
+
+	local border = btn:CreateTexture(nil, "BORDER")
+	border:SetColorTexture(0.72, 0.56, 0.24, 0.85)
+	border:SetPoint("TOPLEFT")
+	border:SetPoint("BOTTOMRIGHT")
+
+	local bg = btn:CreateTexture(nil, "BACKGROUND")
+	bg:SetColorTexture(0.09, 0.06, 0.03, 0.85)
+	bg:SetPoint("TOPLEFT", 1, -1)
+	bg:SetPoint("BOTTOMRIGHT", -1, 1)
+
+	local highlight = btn:CreateTexture(nil, "HIGHLIGHT")
+	highlight:SetColorTexture(1, 0.82, 0.35, 0.16)
+	highlight:SetPoint("TOPLEFT", 1, -1)
+	highlight:SetPoint("BOTTOMRIGHT", -1, 1)
+
+	local label = btn:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+	label:SetPoint("CENTER", 0, 0)
+	label:SetText("切位面")
+
+	local function Paint(hover, down)
+		if down then
+			bg:SetColorTexture(0.04, 0.03, 0.01, 0.95)
+		elseif hover then
+			bg:SetColorTexture(0.20, 0.14, 0.06, 0.9)
+		else
+			bg:SetColorTexture(0.09, 0.06, 0.03, 0.85)
+		end
+		local br, bgc, bb = 0.72, 0.56, 0.24
+		if hover then
+			br, bgc, bb = 1, 0.84, 0.42
+		end
+		border:SetColorTexture(br, bgc, bb, hover and 1 or 0.85)
+		if hover then
+			label:SetTextColor(1, 0.95, 0.68)
+		else
+			label:SetTextColor(1, 0.85, 0.42)
+		end
+	end
+
+	btn:SetScript("OnEnter", function(self) Paint(true, false) end)
+	btn:SetScript("OnLeave", function(self) Paint(false, false) end)
+	btn:SetScript("OnMouseDown", function(self) Paint(true, true) end)
+	btn:SetScript("OnMouseUp", function(self) Paint(self:IsMouseOver(), false) end)
+
+	return btn
+end
+
+local function AddHopButton()
+	for _, page in pairs({ LFGListingFrame, LFGBrowseFrame, LFGWhoListFrame }) do
+		if page and page.TitleContainer and not hopButtons[page] then
+			local btn = NewHopButton(page.TitleContainer)
+			-- 别贴着右上角关闭按钮：从 TitleContainer 右缘往左让出关闭按钮的位置
+			btn:SetPoint("RIGHT", page.TitleContainer, "RIGHT", -50, 0)
+			btn:SetScript("OnClick", StartHop)
+			btn:SetShown(AddUIDB and AddUIDB.lfgMapHop and true or false)
+			hopButtons[page] = btn
+		end
+	end
+end
+
+ns.RefreshLFGMapHop = function()
+	local on = AddUIDB and AddUIDB.lfgMapHop and true or false
+	for _, btn in pairs(hopButtons) do
+		btn:SetShown(on)
+	end
+end
+
+ns.event("ADDON_LOADED", function(_, addon)
+	if addon == "Blizzard_GroupFinder_VanillaStyle" then
+		AddHopButton()
+	end
+end)
+AddHopButton()

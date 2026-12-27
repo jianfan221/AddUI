@@ -1,4 +1,4 @@
--- Setting.lua：AddUI 新设置界面的标签与设置项（已在 toc 中加载）
+﻿-- Setting.lua：AddUI 新设置界面的标签与设置项（已在 toc 中加载）
 -- 本文件只负责：左侧标签项 + 各标签对应的右侧设置项
 -- 页面创建 / 左右布局 / 行构建工具 均来自 Setting-Core.lua
 -- 用法：ns.AddTab("标签名", function()
@@ -175,6 +175,9 @@ if WOW_PROJECT_ID == WOW_PROJECT_CAMELOT then
 		ns.AddSection("寻求组队")
 		ns.AddCheck("LFG增强", "备注显示/一键密语/退队按钮/职责图标/成员排序等", "lfgEnhance")
 		ns.AddCheck("LFG列表排序", "自己发布的置顶、队伍/个人优先等\n战斗中/遭遇战/战场会暂时禁用搜索(列表为空),脱战后自动恢复", "lfgSort")
+		ns.AddCheck("本地图求切位面", "寻求组队标题栏右上角「求位面」按钮\n向同图装了「互助切位面」插件的玩家求切位面,对方会自动组你\n进队后2秒自动退队,无冷却", "lfgMapHop", function()
+			if ns.RefreshLFGMapHop then ns.RefreshLFGMapHop() end
+		end)
 
 		ns.AddSection("战场与坐骑")
 		ns.AddCheck("战场入场倒计时", "战场/竞技场弹窗里显示进入战场的剩余秒数", "pvpQueueTimer")

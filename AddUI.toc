@@ -96,6 +96,7 @@ Forever\AllNeed.lua
 Forever\AutoCarrot.lua
 Forever\PaperDoll.lua
 Forever\LFG.lua
+Forever\LFGMapHop.lua
 Forever\LFGRoleIcons.lua
 Forever\LFGTooltip.lua
 Forever\LFGSort.lua
