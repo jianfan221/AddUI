@@ -172,6 +172,9 @@ if WOW_PROJECT_ID == WOW_PROJECT_CAMELOT then
 		ns.AddSection("角色面板")
 		ns.AddCheck("角色面板显示物品等级", "在右侧属性栏顶部显示当前装备等级", "paperDollItemLevel")
 
+		ns.AddSection("好友列表")
+		ns.AddCheck("好友列表卡片重新布局", "战网名+角色名一行,等级/职业/种族/阵营一行,位置-服务器一行\n可邀请的好友按钮变绿,不同游戏版本整卡变暗", "friendCard")
+
 		ns.AddSection("寻求组队")
 		ns.AddCheck("LFG增强", "备注显示/一键密语/退队按钮/职责图标/成员排序等", "lfgEnhance")
 		ns.AddCheck("LFG列表排序", "自己发布的置顶、队伍/个人优先等\n|cffff4040注意|r:战斗中/遭遇战/战场的数据是秘密值,排序可能导致报错(此时保持暴雪原生顺序)\n|cff00ff00介意请关闭|r", "lfgSort")

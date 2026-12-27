@@ -1,7 +1,6 @@
 ﻿local _,ns = ...
 
 if SocialUIFrame then
-	ns.tips("好友列表卡片重新布局")
 	-- ⚠️ 卡片是暴雪框体：自建文本别写成 self.AddUIxxx 字段（会染脏暴雪对象），用弱键表存
 	local raceTexts = setmetatable({}, {__mode = "k"})
 	local factionTexts = setmetatable({}, {__mode = "k"})
@@ -30,7 +29,9 @@ if SocialUIFrame then
 		Horde = CreateColor(0.83, 0.06, 0.06),
 	}
 
+	-- 开关：AddUIDB.friendCard（设置界面 → 无限服 → 好友列表，默认开）
 	ns.hook(FriendsListSocialCardMixin, "Initialize", function(self, node)
+		if not (AddUIDB and AddUIDB.friendCard) then return end
 		-- 重排：一行 战网名 + 角色名，二行 等级 职业 种族 阵营，三行 位置-服务器(暴雪默认文本)
 		local gameAccountInfo = self.elementData and self.elementData.accountInfo and self.elementData.accountInfo.gameAccountInfo
 
@@ -111,6 +112,7 @@ if SocialUIFrame then
 
 	-- 可邀请时变绿色，其他情况恢复默认
 	ns.hook(FriendsListSocialCardPartyButtonMixin, "RefreshIcon", function(btn)
+		if not (AddUIDB and AddUIDB.friendCard) then return end
 		if btn:IsEnabled() and not btn.isInGroup then
 			btn.ActionIcon:SetVertexColor(0,1,0)
 		else

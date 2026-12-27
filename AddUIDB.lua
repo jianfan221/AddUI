@@ -50,6 +50,7 @@ ns.Defaults = {
 	lfgBrowseActivity = {}, -- 无限服寻求组队-浏览面板上次选中的活动过滤ID列表
 	itemLevelTip = true, -- 无限服物品鼠标提示第二行显示物品等级
 	paperDollItemLevel = true, -- 无限服角色面板属性栏显示物品等级
+	friendCard = true, -- 无限服好友列表(SocialUI)卡片重新布局
 	chatDedup = true, -- 无限服聊天刷屏去重(屏蔽短时间内同一玩家重复刷屏)
 	chatAdFilter = true, -- 无限服聊天广告过滤(含关键词直接屏蔽)
 	lotbnt = true, -- Log快捷开关
