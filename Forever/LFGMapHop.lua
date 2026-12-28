@@ -2,13 +2,13 @@ local _, ns = ...
 
 -- 无限服（Camelot）寻求组队：标题栏右上角「求位面」按钮 —— 本地图求切位面（只做求切方）
 -- 走「互助切位面(HuZhuLayer)」的图频求切协议：注册同一插件消息前缀 HZL，把 Q 发到「互助位面+地图名+规则类型」自建频道。
--- 装了那个插件的同图玩家收到 Q 会自动组你；进队后发 D 让其他候选人停手，2 秒后自动退队。没有冷却。
+-- 装了那个插件的同图玩家收到 Q 会自动组你；进队后发 D 让其他候选人停手，3 秒后自动退队。没有冷却。
 if WOW_PROJECT_ID ~= WOW_PROJECT_CAMELOT then return end
 
 local ADDON_PREFIX = "HZL"       -- 对方的插件消息前缀
 local PROTO_VERSION = "1.1.533"  -- Q 第 2 段版本号（对方只记账，不拦）
 local CHANNEL_PREFIX = "互助位面"
-local LEAVE_AFTER = 2            -- 进队后自动退队延迟（秒）
+local LEAVE_AFTER = 3            -- 进队后自动退队延迟（秒）
 local WAIT_NONE = 60             -- 没人组最长等待（秒）
 local JOIN_POLL = 0.15           -- 加入频道后隔多久查一次频道列表（秒）
 local JOIN_WAIT = 5              -- 一个频道名最多等多久进好（秒）
@@ -31,6 +31,9 @@ local ZONE_NAMES = {
 	[1452] = "冬泉谷", [1453] = "暴风城", [1454] = "奥格瑞玛",
 	[1455] = "铁炉堡", [1456] = "雷霆崖", [1457] = "达纳苏斯",
 	[1458] = "幽暗城",
+	-- 无限服新增地图（与互助切位面插件 TradePack.lua 的 TRADE_PACK_MAP 一致）
+	[2482] = "海加尔山", [2521] = "泽风岛", [2548] = "河林",
+	[2652] = "辛德拉",
 }
 local CAPITAL_MAP_IDS = { [1453] = true, [1454] = true, [1455] = true, [1456] = true, [1457] = true, [1458] = true }
 
@@ -145,13 +148,25 @@ end
 local function ChannelNameFor(canon, rulesetTag)
 	local zname = ZONE_NAMES[canon]
 	if not zname then
+		-- 表外地图：先看地图信息里的名字，再退回当前区域文字
+		pcall(function()
+			local info = C_Map and C_Map.GetMapInfo and C_Map.GetMapInfo(canon)
+			if info and Readable(info.name) then
+				zname = info.name
+			end
+		end)
+	end
+	if not zname then
 		local text
 		pcall(function()
 			text = (GetRealZoneText and GetRealZoneText()) or (GetZoneText and GetZoneText())
 		end)
 		if Readable(text) then
-			zname = text:gsub("[%s%-]", "")
+			zname = text
 		end
+	end
+	if zname and zname ~= "" then
+		zname = zname:gsub("[%s%-　]", "")
 	end
 	if not zname or zname == "" then return nil end
 	return CHANNEL_PREFIX .. zname .. (rulesetTag or "")
@@ -192,6 +207,54 @@ local function FindChannelId(want)
 	return found
 end
 
+-- 同图频道族：主名本身，或主名后接数字的备用名（主频道变灰时换 主名1、主名2…）
+local function IsSameMapFamily(name, base)
+	if not name or not base then return false end
+	if name == base then return true end
+	if name:sub(1, #base) ~= base then return false end
+	local digits = name:sub(#base + 1)
+	return #digits > 0 and digits:match("^%d+$") ~= nil
+end
+
+-- 找本图的互助频道：亮的（可用；主名优先，其次同图备用名，比如主名灰了在用的 互助位面河林PVP3）
+-- 以及灰的（GetChannelList 的 disabled=true；游戏在聊天设置里把它勾灰）
+-- 返回 可用id, 可用名, 灰id, 灰名
+local function FindUsableChannel(cname)
+	if not cname then return 0, nil, 0, nil end
+	local exactId, famId, famName = 0, 0, nil
+	local greyId, greyName = 0, nil
+	pcall(function()
+		local list = { GetChannelList() }
+		local i = 1
+		while i <= #list do
+			local id, name, third = list[i], list[i + 1], list[i + 2]
+			if type(id) == "number" and type(name) == "string" then
+				local b = BareName(name)
+				if b and (b == cname or IsSameMapFamily(b, cname)) then
+					if third ~= true then
+						if b == cname then
+							exactId = id
+						elseif famId == 0 then
+							famId, famName = id, b
+						end
+					elseif greyId == 0 or b == cname then
+						greyId, greyName = id, b
+					end
+				end
+				if type(third) == "number" then
+					i = i + 2
+				else
+					i = i + 3
+				end
+			else
+				i = i + 1
+			end
+		end
+	end)
+	if exactId > 0 then return exactId, cname, greyId, greyName end
+	return famId, famName, greyId, greyName
+end
+
 local uncheckedChannels = {}
 local function UncheckChannel(name)
 	if uncheckedChannels[name] then return end
@@ -211,32 +274,124 @@ local function UncheckChannel(name)
 end
 
 local joinedByUs = {}
+-- 返回 成功, 游戏实际用的频道名（可能和传入名不同）
 local function JoinChannel(name)
 	local frameId = 1
 	local cf = _G.ChatFrame1 or DEFAULT_CHAT_FRAME
 	if cf and cf.GetID then frameId = cf:GetID() or 1 end
 	local ok = false
+	local kind, returned
 	pcall(function()
 		if JoinPermanentChannel then
-			JoinPermanentChannel(name, nil, frameId)
+			kind, returned = JoinPermanentChannel(name, nil, frameId)
 			ok = true
 		elseif JoinChannelByName then
-			JoinChannelByName(name, nil, frameId)
+			kind, returned = JoinChannelByName(name, nil, frameId)
 			ok = true
 		end
 	end)
+	-- 互助切位面插件里记的经验：JoinPermanentChannel 第一个返回值是 0 = 频道名被拒、不会进列表
+	if ok and kind == 0 then
+		ok = false
+	end
 	if ok then
 		joinedByUs[name] = true
 		UncheckChannel(name)
 	end
+	return ok, (Readable(returned) and returned) or nil
+end
+
+-- 退频道：优先走 C_ChatInfo.LeaveChannelByName（无限服里它不受保护，定时器里也能调）
+local function LeaveChannelByNameSafe(name)
+	local done = false
+	pcall(function()
+		if C_ChatInfo and C_ChatInfo.LeaveChannelByName then
+			C_ChatInfo.LeaveChannelByName(name)
+			done = true
+		end
+	end)
+	if not done then
+		pcall(function()
+			if LeaveChannelByName then
+				LeaveChannelByName(name)
+			end
+		end)
+	end
+end
+
+-- 灰频道清理：/chatlist 同款 ListChannelByName（无限服里对坏频道问一次列表，提示无效后它就从列表消失）
+-- 定时器里调可能被拦，挂 StaticPopup_Show 看是否弹了 ADDON_ACTION_BLOCKED；被拦后只走点击里清
+local listBlocked = false
+local listCallUntil = 0
+local greyListAt = {}
+local GREY_LIST_GAP = 15
+
+local function ListChannelByNameSafe(name)
+	local fn = ListChannelByName
+	if not fn and C_ChatInfo and C_ChatInfo.ListChannelByName then
+		fn = C_ChatInfo.ListChannelByName
+	end
+	if not fn then return false end
+	local ok = pcall(fn, name)
+	if not ok then
+		listBlocked = true
+	end
 	return ok
+end
+
+local function TryCleanGreyChannel(name, force)
+	if not name then return end
+	if listBlocked and not force then return end
+	local t = GetTime()
+	if greyListAt[name] and t - greyListAt[name] < GREY_LIST_GAP and not force then return end
+	greyListAt[name] = t
+	listCallUntil = t + 0.5
+	ListChannelByNameSafe(name)
+end
+
+-- 清灰时 /chatlist 会往聊天框刷频道成员列表：含「互助位面」的直接不显示
+local function InstallChannelListFilter()
+	if _G.__AddUILFGMapHopChanFilter then return end
+	_G.__AddUILFGMapHopChanFilter = true
+	if not ChatFrame_AddMessageEventFilter then return end
+	local function HasPrefix(v)
+		return type(v) == "string" and not (issecretvalue and issecretvalue(v)) and v:find(CHANNEL_PREFIX, 1, true) ~= nil
+	end
+	pcall(ChatFrame_AddMessageEventFilter, "CHAT_MSG_CHANNEL_LIST", function(_, _, text, ...)
+		local hide = false
+		local args = { ... }
+		pcall(function()
+			if HasPrefix(text) then
+				hide = true
+				return
+			end
+			for i = 1, #args do
+				if HasPrefix(args[i]) then
+					hide = true
+					return
+				end
+			end
+		end)
+		return hide
+	end)
+end
+InstallChannelListFilter()
+
+if hooksecurefunc and StaticPopup_Show then
+	pcall(function()
+		hooksecurefunc("StaticPopup_Show", function(which)
+			if GetTime() < listCallUntil and (which == "ADDON_ACTION_BLOCKED" or which == "ADDON_ACTION_FORBIDDEN") then
+				listBlocked = true
+			end
+		end)
+	end)
 end
 
 -- pending = 正在进行中的求切（等待被组 / 已进组等退队）
 local pending
 local leaveStaleChannels = function() end -- 退别的图遗留频道，定义在后面；只在点按钮（硬件事件）里调
 
-local function SendChanHop(state, channelId)
+local function SendChanHop(state, channelId, silentFail)
 	local me = MyFullName()
 	local ticket = tostring(time() % 1000000) .. string.format("%04d", math.random(0, 9999)) .. string.format("%02d", strHash(me) % 100)
 	local fac = "?"
@@ -272,13 +427,16 @@ local function SendChanHop(state, channelId)
 		result = C_ChatInfo.SendAddonMessage(ADDON_PREFIX, msg, "CHANNEL", channelId)
 	end)
 	if not ok or (result ~= nil and result ~= 0) then
-		if pending == state then pending = nil end
-		Print("求切消息没发出去（" .. (ok and tostring(result) or "出错") .. "），稍后再试")
-		return
+		if not silentFail then
+			if pending == state then pending = nil end
+			Print("求切消息没发出去（" .. (ok and tostring(result) or "出错") .. "），稍后再试")
+		end
+		return false
 	end
 	state.ticket = ticket
 	state.channelId = channelId
 	Print("已在本图互助频道求切位面，等同图的人组你…")
+	return true
 end
 
 local function StartHop()
@@ -317,12 +475,18 @@ local function StartHop()
 	local names = { cname, cname .. "1", cname .. "2" }
 	local function tryJoin(i)
 		if pending ~= state then return end
-		-- 先前试过的名字可能这会儿才进好
-		for k = 1, i - 1 do
-			local idK = FindChannelId(names[k])
-			if idK > 0 then
-				state.channelName = names[k]
-				SendChanHop(state, idK)
+		-- 已经在本图某个可用的互助频道里（主名，或主名灰了换的备用名）就直接发
+		local id0, nm0, idGrey, nmGrey = FindUsableChannel(cname)
+		if id0 > 0 then
+			state.channelName = nm0 or cname
+			SendChanHop(state, id0)
+			return
+		end
+		-- 只有灰频道（disabled=true）时也先在上面试发一次：发得出去就不用再加频道
+		if idGrey > 0 and not state.greyTried then
+			state.greyTried = true
+			state.channelName = nmGrey
+			if SendChanHop(state, idGrey, true) then
 				return
 			end
 		end
@@ -332,25 +496,27 @@ local function StartHop()
 			Print("本图互助频道暂时加不上，稍后再试")
 			return
 		end
-		local id = FindChannelId(name)
-		if id > 0 then
-			state.channelName = name
-			SendChanHop(state, id)
-			return
-		end
-		if not JoinChannel(name) then
+		local okJoin, retName = JoinChannel(name)
+		if not okJoin then
 			tryJoin(i + 1)
 			return
 		end
 		-- 进频道可能要一两秒：先给个立刻的提示，再 0.15 秒查一次，频道一进好马上发 Q
 		Print("正在进入本图互助频道…")
+		local want = retName or name
 		local tried = 0
 		local maxTries = math.floor(JOIN_WAIT / JOIN_POLL + 0.5)
 		local function poll()
 			if pending ~= state then return end
-			local id2 = FindChannelId(name)
+			local id2, nm2 = FindUsableChannel(cname)
+			if id2 == 0 and want ~= cname then
+				local idw = FindChannelId(want)
+				if idw > 0 then
+					id2, nm2 = idw, want
+				end
+			end
 			if id2 > 0 then
-				state.channelName = name
+				state.channelName = nm2 or want
 				SendChanHop(state, id2)
 				return
 			end
@@ -450,7 +616,7 @@ local function OnGroupChanged()
 	end
 	p.joined = true
 	SendDone(p)
-	Print("已进组，2 秒后自动退队")
+	Print("已进组，3 秒后自动退队")
 	C_Timer.After(LEAVE_AFTER, function()
 		if pending == p then pending = nil end
 		if IsInGroup and IsInGroup() then
@@ -464,17 +630,8 @@ local function OnGroupChanged()
 end
 ns.event("GROUP_ROSTER_UPDATE", OnGroupChanged)
 
--- 同图频道族：主名本身，或主名后接数字的备用名（对方插件的备用名规则）
-local function IsSameMapFamily(name, base)
-	if not name or not base then return false end
-	if name == base then return true end
-	if name:sub(1, #base) ~= base then return false end
-	local digits = name:sub(#base + 1)
-	return #digits > 0 and digits:match("^%d+$") ~= nil
-end
-
 -- 只退别的图遗留的「互助位面*」频道；同图频道（含对方插件加的备用名）不动。
--- LeaveChannelByName 是受保护函数，只能在硬件事件（玩家点击）里调；别在事件/定时器里调，否则报 ADDON_ACTION_BLOCKED
+-- 全局 LeaveChannelByName 是受保护函数，只能在硬件事件（玩家点击）里调；优先走 C_ChatInfo.LeaveChannelByName
 local function LeaveStaleChannels()
 	if InCombatLockdown and InCombatLockdown() then return end
 	if IsInInstance and select(2, IsInInstance()) ~= "none" then return end
@@ -489,7 +646,7 @@ local function LeaveStaleChannels()
 			if type(id) == "number" and type(name) == "string" then
 				local b = BareName(name)
 				if b and b:sub(1, #CHANNEL_PREFIX) == CHANNEL_PREFIX and not IsSameMapFamily(b, cname) then
-					toLeave[#toLeave + 1] = b
+					toLeave[#toLeave + 1] = { name = b, disabled = (third == true) }
 				end
 				if type(third) == "number" then
 					i = i + 2
@@ -501,41 +658,173 @@ local function LeaveStaleChannels()
 			end
 		end
 	end)
-	for _, b in ipairs(toLeave) do
-		pcall(LeaveChannelByName, b)
-		joinedByUs[b] = nil
+	for _, w in ipairs(toLeave) do
+		LeaveChannelByNameSafe(w.name)
+		joinedByUs[w.name] = nil
+		if w.disabled then
+			TryCleanGreyChannel(w.name, true)
+		end
 	end
 	for name in pairs(joinedByUs) do
 		if not IsSameMapFamily(name, cname) then
-			pcall(LeaveChannelByName, name)
+			LeaveChannelByNameSafe(name)
 			joinedByUs[name] = nil
 		end
 	end
 end
 leaveStaleChannels = LeaveStaleChannels
 
--- 进新图/登录后先把本图互助频道加好：点「切位面」时频道已经在里面，第一次点就能立刻发
-local function EnsureChannel()
-	if not (AddUIDB and AddUIDB.lfgMapHop) then return end
-	if IsInInstance and select(2, IsInInstance()) ~= "none" then return end
-	local cname = CurChannelName()
-	if not cname then return end
-	if FindChannelId(cname) == 0 then
-		JoinChannel(cname)
+-- ===== 照 HuZhuLayer 的频道进出逻辑：换图/登录后对账 =====
+-- 1) 别的图遗留的「互助位面*」全退掉（同图含备用名不动）；
+-- 2) 本图有亮频道就留着用；没有就加本图频道（主名，灰了就换 主名1、主名2…）；
+-- 3) 灰的（disabled=true）记成坏名、试着退，再换下一个编号。
+local RECONCILE_SETTLE = 1.5
+local BAD_NAME_TTL = 600
+local badChannelUntil = {}
+local joinWait
+local reconcileToken = 0
+local ScheduleReconcile
+
+local function IsBadChannelName(name)
+	local untilAt = badChannelUntil[name]
+	if not untilAt then return false end
+	if GetTime() >= untilAt then
+		badChannelUntil[name] = nil
+		return false
+	end
+	return true
+end
+
+local function MarkBadChannelName(name)
+	if name then
+		badChannelUntil[name] = GetTime() + BAD_NAME_TTL
 	end
 end
 
-ns.event("PLAYER_ENTERING_WORLD", function()
-	C_Timer.After(2, function()
-		if not pending then EnsureChannel() end
+local function CandidateChannelName(cname)
+	for i = 0, 9 do
+		local n = (i == 0) and cname or (cname .. tostring(i))
+		if not IsBadChannelName(n) then
+			return n
+		end
+	end
+	return nil
+end
+
+local function ScanMapChannels(cname)
+	local res = { wrong = {}, greyFamily = {} }
+	local list = {}
+	pcall(function()
+		list = { GetChannelList() }
 	end)
+	local i = 1
+	while i <= #list do
+		local id, name, third = list[i], list[i + 1], list[i + 2]
+		if type(id) == "number" and type(name) == "string" then
+			local b = BareName(name)
+			if b and b:sub(1, #CHANNEL_PREFIX) == CHANNEL_PREFIX then
+				local disabled = (third == true)
+				if b == cname then
+					res.have = { id = id, name = b, disabled = disabled }
+				elseif IsSameMapFamily(b, cname) then
+					if disabled then
+						res.greyFamily[#res.greyFamily + 1] = { id = id, name = b }
+					elseif not res.keep then
+						res.keep = { id = id, name = b }
+					end
+				else
+					res.wrong[#res.wrong + 1] = { name = b, disabled = disabled }
+				end
+			end
+			if type(third) == "number" then
+				i = i + 2
+			else
+				i = i + 3
+			end
+		else
+			i = i + 1
+		end
+	end
+	return res
+end
+
+local function ReconcileChannel()
+	if not (AddUIDB and AddUIDB.lfgMapHop) then return end
+	if pending then return end
+	if IsInInstance and select(2, IsInInstance()) ~= "none" then return end
+	if UnitOnTaxi and UnitOnTaxi("player") then
+		ScheduleReconcile(RECONCILE_SETTLE)
+		return
+	end
+	local cname = CurChannelName()
+	if not cname then return end
+	local res = ScanMapChannels(cname)
+	if #res.wrong > 0 then
+		for _, w in ipairs(res.wrong) do
+			LeaveChannelByNameSafe(w.name)
+			joinedByUs[w.name] = nil
+			if w.disabled then
+				local nm = w.name
+				C_Timer.After(1.2, function()
+					if not pending then TryCleanGreyChannel(nm) end
+				end)
+			end
+		end
+		ScheduleReconcile(0.5)
+		return
+	end
+	if (res.have and not res.have.disabled) or res.keep then
+		joinWait = nil
+		return
+	end
+	local grey = (res.have and res.have.disabled) and res.have or res.greyFamily[1]
+	if grey then
+		MarkBadChannelName(grey.name)
+		LeaveChannelByNameSafe(grey.name)
+		joinWait = nil
+		local nm = grey.name
+		C_Timer.After(1.2, function()
+			if not pending then TryCleanGreyChannel(nm) end
+		end)
+		ScheduleReconcile(RECONCILE_SETTLE)
+		return
+	end
+	if joinWait then
+		if GetTime() - joinWait.at < 3 then
+			ScheduleReconcile(1)
+			return
+		end
+		MarkBadChannelName(joinWait.name)
+		LeaveChannelByNameSafe(joinWait.name)
+		joinWait = nil
+	end
+	local want = CandidateChannelName(cname)
+	if not want then return end
+	joinWait = { name = want, at = GetTime() }
+	JoinChannel(want)
+	ScheduleReconcile(2)
+end
+
+ScheduleReconcile = function(delay)
+	reconcileToken = reconcileToken + 1
+	local token = reconcileToken
+	C_Timer.After(delay or RECONCILE_SETTLE, function()
+		if token ~= reconcileToken then return end
+		pcall(ReconcileChannel)
+	end)
+end
+
+ns.event("PLAYER_ENTERING_WORLD", function()
+	joinWait = nil
+	ScheduleReconcile(3)
 end)
 ns.event("ZONE_CHANGED_NEW_AREA", function()
 	pending = nil
-	-- 不在切图事件里直接调频道接口，稍等一下再进本图互助频道
-	C_Timer.After(1.5, function()
-		if not pending then EnsureChannel() end
-	end)
+	joinWait = nil
+	ScheduleReconcile(RECONCILE_SETTLE)
+end)
+ns.event("CHAT_MSG_CHANNEL_NOTICE", function()
+	ScheduleReconcile(0.3)
 end)
 
 if C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix then
