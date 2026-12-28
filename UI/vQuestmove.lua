@@ -11,6 +11,63 @@ ns.hook(QuestObjectiveItemButtonMixin,"OnUpdate", function(self, elapsed)
 	moveQuestObjectiveItems(self)
 end)
 
+--任务追踪框的标题栏：EllesmereUIQuestTracker 换成自绘追踪框（EUI_CustomQuestTracker）时，
+--暴雪 ObjectiveTrackerFrame 被设成 alpha 0（子框体跟着透明）→ 标题上的勾选框改锚到自绘追踪框的标题按钮
+local function GetQuestHeader()
+	local custom = _G.EUI_CustomQuestTracker
+	if custom then
+		--标题是自绘追踪框下唯一带文字层（.text）的按钮
+		for _, child in ipairs({custom:GetChildren()}) do
+			if child:IsObjectType("Button") and child.text then return child end
+		end
+	end
+	local tracker = _G.ObjectiveTrackerFrame
+	return tracker and tracker.Header
+end
+
+--标题栏上勾选框的 x 偏移：Ellesmere 自绘追踪框的标题文字靠左、标题栏默认只有 260 宽（右边是任务计数和折叠钮），
+--勾选框要往左收一点；暴雪标题栏的文字居中，沿用原来的偏移
+local function GetQuestCheckOffset(header, blizzardOffset, customOffset)
+	local tracker = _G.ObjectiveTrackerFrame
+	if tracker and header == tracker.Header then return blizzardOffset end
+	return customOffset
+end
+
+--当前能不能发小队通报：12.0 起暴雪在聊天受限的地方会锁聊天消息，用 API 问游戏，别自己按 IsInInstance 一刀切
+--（无限服副本里没锁聊天，别的插件照样能通报）
+local function CanSendChat()
+	local known = false
+	--12.0.5+ 逐类型查，AddOnRestrictionType.Chat = 聊天通信受限
+	local api = C_RestrictedActions
+	local chatType = Enum.AddOnRestrictionType and Enum.AddOnRestrictionType.Chat
+	if api and api.IsAddOnRestrictionActive and chatType then
+		local ok, active = pcall(api.IsAddOnRestrictionActive, chatType)
+		if ok then
+			known = true
+			if active then return false end
+		end
+	end
+	--12.0.x 的聊天锁定查询（和上面是同一件事，做兜底；12.0.5 起只返回布尔）
+	local ci = C_ChatInfo
+	if ci and ci.InChatMessagingLockdown then
+		local ok, locked = pcall(ci.InChatMessagingLockdown)
+		if ok then
+			known = true
+			if locked then return false end
+		end
+	end
+	if not known then return not IsInInstance() end	--两个 API 都没有的老客户端：沿用原来的按副本判断
+	return true
+end
+
+--秘密值不能读/比较，拿到就跳过（无限服上可能没有这两个函数，先判空）
+local function IsSecretValue(v)
+	if v == nil then return false end
+	if issecretvalue ~= nil and issecretvalue(v) == true then return true end
+	if issecrettable ~= nil and issecrettable(v) == true then return true end
+	return false
+end
+
 --通报
 local function OnQuestEvent(event, ...)
 	if not (AddUIDB and AddUIDB.autoQuestMaster) then return end
@@ -18,50 +75,58 @@ local function OnQuestEvent(event, ...)
 		SetCVar("autoQuestWatch", 1)--屏幕中间的任务进度
 		SetCVar("showQuestTrackingTooltips", 1)--任务进度鼠标提示
 		if not ADDUIQuestCheck then 
-			local ADDUIQuestCheck = CreateFrame("CheckButton", "ADDUIQuestCheck", ObjectiveTrackerFrame.Header,"InterfaceOptionsCheckButtonTemplate")
-			ADDUIQuestCheck:SetPoint("LEFT", ObjectiveTrackerFrame.Header, "LEFT", 85, 0)
-			ADDUIQuestCheck:SetChecked(AddUIDB.QuestCheck)
-			ADDUIQuestCheck.text:SetText("通报")
-			ADDUIQuestCheck:SetScale(0.9)
-			ADDUIQuestCheck:SetScript("OnClick", function (self)
-				AddUIDB.QuestCheck = self:GetChecked()
-			end)
-			ADDUIQuestCheck:SetScript("OnEnter",function(self) 
-				GameTooltip:SetOwner(self, "ANCHOR_TOP")
-				GameTooltip:AddLine("|cffFFFFFF通报任务进度至|r".."小队") 
-				GameTooltip:Show()
-			end)
-			ADDUIQuestCheck:SetScript("OnLeave", function(self)    
-				GameTooltip:Hide()
-			end)
+			local header = GetQuestHeader()
+			if header then
+				local ADDUIQuestCheck = CreateFrame("CheckButton", "ADDUIQuestCheck", header, "InterfaceOptionsCheckButtonTemplate")
+				ADDUIQuestCheck:SetPoint("LEFT", header, "LEFT", GetQuestCheckOffset(header, 85, 60), 0)
+				ADDUIQuestCheck:SetChecked(AddUIDB.QuestCheck)
+				ADDUIQuestCheck.text:SetText("通报")
+				ADDUIQuestCheck:SetScale(0.9)
+				ADDUIQuestCheck:SetScript("OnClick", function (self)
+					AddUIDB.QuestCheck = self:GetChecked()
+				end)
+				ADDUIQuestCheck:SetScript("OnEnter",function(self) 
+					GameTooltip:SetOwner(self, "ANCHOR_TOP")
+					GameTooltip:AddLine("|cffFFFFFF通报任务进度至|r".."小队") 
+					GameTooltip:Show()
+				end)
+				ADDUIQuestCheck:SetScript("OnLeave", function(self)    
+					GameTooltip:Hide()
+				end)
+			end
 		end
 	end
 	
 	if not AddUIDB.QuestCheck then return end
 	if not IsInGroup() then return end
-	if IsInInstance() then return end
-	if C_Secrets.ShouldAurasBeSecret() then return end
+	if not CanSendChat() then return end
 	if event == "QUEST_WATCH_UPDATE" then
         local questID = ...
 		C_Timer.After(0.3,function()
-			if C_QuestLog.IsComplete(questID) then
-				C_ChatInfo.SendChatMessage(GetQuestLink(questID).."任务完成", "PARTY")
+			local complete, link = C_QuestLog.IsComplete(questID), GetQuestLink(questID)
+			if IsSecretValue(complete) or IsSecretValue(link) then return end
+			if complete and link then
+				C_ChatInfo.SendChatMessage(link.."任务完成", "PARTY")
 			end
 		end)
 	end
 	if event == "UI_INFO_MESSAGE" then
 		local id, text = ...
-		if string.find(GetGameMessageInfo(id), "ERR_QUEST_ADD") then
+		local info = GetGameMessageInfo(id)
+		if IsSecretValue(info) or IsSecretValue(text) then return end
+		if info and string.find(info, "ERR_QUEST_ADD") and text then
 			C_ChatInfo.SendChatMessage(text, "PARTY")
 		end
 	end
 	if event == "QUEST_ACCEPTED" then
         local questID = ...
-		if not C_QuestLog.GetLogIndexForQuestID(questID) then return end
-		local info = C_QuestLog.GetInfo(C_QuestLog.GetLogIndexForQuestID(questID))
-        if info and not info.isHeader and (info.isTask or not info.isHidden) then
-			C_ChatInfo.SendChatMessage("接受任务"..GetQuestLink(questID), "PARTY")
-		end
+		local logIndex = C_QuestLog.GetLogIndexForQuestID(questID)
+		if not logIndex then return end
+		local info = C_QuestLog.GetInfo(logIndex)
+		if IsSecretValue(info) or not info or info.isHeader or not (info.isTask or not info.isHidden) then return end
+		local link = GetQuestLink(questID)
+		if IsSecretValue(link) or not link then return end
+		C_ChatInfo.SendChatMessage("接受任务"..link, "PARTY")
 	end
 end
 
@@ -99,22 +164,25 @@ local function OnAutoQuestEvent(event, ...)
 	if event == "PLAYER_ENTERING_WORLD" then
 		if not ADDUIAutoQuestCheck then
 			--AddUIDB.AutoQuestCheck = false
-			ADDUIAutoQuestCheck = CreateFrame("CheckButton", "ADDUIAutoQuestCheck", ObjectiveTrackerFrame.Header,"InterfaceOptionsCheckButtonTemplate")
-			ADDUIAutoQuestCheck:SetPoint("LEFT", ObjectiveTrackerFrame.Header, "LEFT", 150, 0)
-			ADDUIAutoQuestCheck:SetChecked(AddUIDB.AutoQuestCheck)
-			ADDUIAutoQuestCheck.text:SetText("自动交接")
-			ADDUIAutoQuestCheck:SetScale(0.9)
-			ADDUIAutoQuestCheck:SetScript("OnClick", function (self)
-				AddUIDB.AutoQuestCheck = self:GetChecked()
-			end)
-			ADDUIAutoQuestCheck:SetScript("OnEnter",function(self) 
-				GameTooltip:SetOwner(self, "ANCHOR_TOP")
-				GameTooltip:AddLine("|cffFFFFFF按|r".."Ctrl".."|cffFFFFFF或|r".."Shift".."|cffFFFFFF或|r".."Alt".."|cffFFFFFF可以临时关闭|r") 
-				GameTooltip:Show()
-			end)
-			ADDUIAutoQuestCheck:SetScript("OnLeave", function(self)    
-				GameTooltip:Hide()
-			end)
+			local header = GetQuestHeader()
+			if header then
+				ADDUIAutoQuestCheck = CreateFrame("CheckButton", "ADDUIAutoQuestCheck", header, "InterfaceOptionsCheckButtonTemplate")
+				ADDUIAutoQuestCheck:SetPoint("LEFT", header, "LEFT", GetQuestCheckOffset(header, 150, 125), 0)
+				ADDUIAutoQuestCheck:SetChecked(AddUIDB.AutoQuestCheck)
+				ADDUIAutoQuestCheck.text:SetText("自动交接")
+				ADDUIAutoQuestCheck:SetScale(0.9)
+				ADDUIAutoQuestCheck:SetScript("OnClick", function (self)
+					AddUIDB.AutoQuestCheck = self:GetChecked()
+				end)
+				ADDUIAutoQuestCheck:SetScript("OnEnter",function(self) 
+					GameTooltip:SetOwner(self, "ANCHOR_TOP")
+					GameTooltip:AddLine("|cffFFFFFF按|r".."Ctrl".."|cffFFFFFF或|r".."Shift".."|cffFFFFFF或|r".."Alt".."|cffFFFFFF可以临时关闭|r") 
+					GameTooltip:Show()
+				end)
+				ADDUIAutoQuestCheck:SetScript("OnLeave", function(self)    
+					GameTooltip:Hide()
+				end)
+			end
 		end
 	end
 
