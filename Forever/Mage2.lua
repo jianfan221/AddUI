@@ -118,6 +118,8 @@ local function UpdateCooldowns()
 	end
 end
 
+local GetShownBagFrame, PlacePanel	--声明在前，OnPanelUpdate 里要用
+
 --面板显示时每 0.1 秒刷一次（隐藏时 OnUpdate 不触发，战斗中面板本来就是隐藏的）
 local updateElapsed = 0
 local function OnPanelUpdate(_, elapsed)
@@ -125,11 +127,24 @@ local function OnPanelUpdate(_, elapsed)
 	if updateElapsed < 0.1 then return end
 	updateElapsed = 0
 	UpdateCooldowns()
+	--背包被拖动后跟着挪（EllesmereUIBags 拖动时在 OnUpdate 里连续改位置，松手才走 OnMouseUp）
+	local bagFrame = GetShownBagFrame()
+	if bagFrame then PlacePanel(bagFrame) end
 end
 
---当前显示中的背包框体（组合包优先，否则单包）
-local function GetShownBagFrame()
-	local f = ContainerFrameCombinedBags
+--EllesmereUIBags：暴雪背包框体被挪进隐藏容器（永远不显示），真正的背包窗口是 EUI_MainBagFrame
+--脱钩的背包材料包 EUI_ReagentBagFrame 贴在主背包左侧，两个都在时以最左的为准
+local function GetEUIBagFrame()
+	local main, reagent = _G.EUI_Bags, _G.EUI_BagsReagent
+	if reagent and reagent:IsShown() then return reagent end
+	if main and main:IsShown() then return main end
+end
+
+--当前显示中的背包框体（EllesmereUIBags 优先，否则暴雪组合包 / 单包）
+function GetShownBagFrame()
+	local f = GetEUIBagFrame()
+	if f then return f end
+	f = ContainerFrameCombinedBags
 	if f and f:IsShown() then return f end
 	f = ContainerFrame1
 	if f and f:IsShown() then return f end
@@ -138,10 +153,13 @@ end
 --面板不能挂在背包框体下面、也不能锚到它：安全按钮会把父链/锚定链上的框体传染成受保护框体，
 --背包被传染后别的插件（如 move.lua 的背包定位）改它的锚点会被 ADDON_ACTION_BLOCKED 拦下
 --→ 面板挂 UIParent，按背包框体的屏幕位置手动摆过去
-local function PlacePanel(bagFrame)
+local placedFrame, placedLeft, placedTop
+function PlacePanel(bagFrame)
 	if not panel or InCombatLockdown() then return end
 	local left, top = bagFrame:GetLeft(), bagFrame:GetTop()
 	if not left or not top then return end
+	if bagFrame == placedFrame and left == placedLeft and top == placedTop then return end	--没挪动就别重复改锚点
+	placedFrame, placedLeft, placedTop = bagFrame, left, top
 	--GetLeft/GetTop 是背包自己的坐标单位，乘上「背包缩放 / UIParent 缩放」换算成 UIParent 坐标
 	local ratio = bagFrame:GetEffectiveScale() / UIParent:GetEffectiveScale()
 	panel:ClearAllPoints()
@@ -225,12 +243,37 @@ local function QueueSync()
 	end)
 end
 
+--EllesmereUIBags 的背包窗口（EUI_MainBagFrame / EUI_ReagentBagFrame）不走暴雪那套，
+--BAG_OPEN 也不一定会触发 → 直接挂在它窗口的显隐上建面板、同步位置
+local euiBagHooked
+local function HookEUIBags()
+	if euiBagHooked then return end
+	local main, reagent = _G.EUI_Bags, _G.EUI_BagsReagent
+	if not main then return end
+	euiBagHooked = true
+	for _, f in ipairs({ main, reagent }) do
+		f:HookScript("OnShow", function()
+			BuildPanel()
+			QueueSync()
+		end)
+		f:HookScript("OnHide", SyncPanel)
+	end
+end
+
 --背包每次显隐/重新排版都会走暴雪这个函数，在这里补一次同步最稳（不依赖 BAG_OPEN 是否真的触发）
 ns.event("PLAYER_LOGIN", function()
+	HookEUIBags()
 	if type(UpdateContainerFrameAnchors) ~= "function" then return end
 	hooksecurefunc("UpdateContainerFrameAnchors", function()
 		BuildPanel()
 		SyncPanel()
 		QueueSync()
 	end)
+end)
+
+--战斗中背包打开时建不了面板（BuildPanel 被战斗锁拦下），脱战后补一次
+ns.event("PLAYER_REGEN_ENABLED", function()
+	if not GetShownBagFrame() then return end
+	BuildPanel()
+	SyncPanel()
 end)
