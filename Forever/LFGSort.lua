@@ -225,7 +225,8 @@ function UpdateRefresh(combat)
 		end
 	end
 	-- 结果事件：非受限 + 正在等自己的搜索结果 才注册（回弹抑制，见上方说明）
-	if not combat and waitingResults then
+	-- ⚠️ 框体还在 searching 时也保持注册：宁可多收一次事件，也不能因为注销把 searching 卡成 true
+	if not combat and (waitingResults or frame.searching) then
 		frame:RegisterEvent(RESULTS_EVENT)
 	else
 		frame:UnregisterEvent(RESULTS_EVENT)
