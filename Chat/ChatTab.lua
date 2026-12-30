@@ -41,6 +41,72 @@ end
 
 local origCustomTabPressed = ChatEdit_CustomTabPressed
 
+-- 12.0：暴雪 ChatFrameEditBoxMixin:UpdateHeader 收尾要读输入框/标题的 GetRight()/GetLeft() 算宽度再
+-- 比较、除 2。控件被标上「秘密锚点」后这些几何 getter 对被污染的插件代码返回秘密值，插件调它必报
+-- "attempt to perform arithmetic on a secret number value"。所以几何可读时走暴雪原函数，
+-- 几何是秘密值时走下面这份不读几何的替代实现。
+local headerMeasure = UIParent:CreateFontString(nil, "BACKGROUND")
+headerMeasure:Hide()
+
+local function MeasureTextWidth(header, text)
+    local font, size, flags = header:GetFont()
+    if not font then
+        font, size, flags = ChatFontNormal:GetFont()
+    end
+    headerMeasure:SetFont(font, size, flags)
+    headerMeasure:SetText(text)
+    return headerMeasure:GetStringWidth() or 0
+end
+
+local function UpdateHeaderWithoutGeometry(self)
+    local chatType = self:GetAttribute("chatType")
+    if not chatType then return end
+
+    local header = _G[self:GetName().."Header"]
+    local headerSuffix = _G[self:GetName().."HeaderSuffix"]
+    if not header then return end
+
+    local info, text
+    if chatType == "CHANNEL" then
+        local localID, channelName, instanceID = GetChannelName(self:GetAttribute("channelTarget") or 0)
+        if not channelName then return end
+        if instanceID and instanceID > 0 then
+            channelName = channelName.." "..instanceID
+        end
+        info = ChatTypeInfo["CHANNEL"..localID]
+        text = format(CHAT_CHANNEL_SEND, localID, channelName)
+    else
+        info = ChatTypeInfo[chatType]
+        text = _G["CHAT_"..chatType.."_SEND"]
+    end
+    if not info or not text then return end
+
+    header:SetWidth(0)
+    header:SetText(text)
+    header:SetTextColor(info.r, info.g, info.b)
+    if headerSuffix then
+        headerSuffix:Hide()
+        headerSuffix:SetTextColor(info.r, info.g, info.b)
+    end
+    self:SetTextColor(info.r, info.g, info.b)
+    if self.SetFocusRegionVertexColors then
+        self:SetFocusRegionVertexColors(info)
+    end
+    if self.languageHeader then
+        self.languageHeader:Hide()
+    end
+    self:SetTextInsets(15 + MeasureTextWidth(header, text), 13, 0, 0)
+end
+
+local function UpdateHeaderIfPossible(self)
+    local left = self:GetLeft()
+    if left ~= nil and issecretvalue and issecretvalue(left) then
+        UpdateHeaderWithoutGeometry(self)
+    elseif type(ChatEdit_UpdateHeader) == "function" then
+        securecallfunction(ChatEdit_UpdateHeader, self)
+    end
+end
+
 -- 覆盖全局而非 hooksecurefunc：OnTabPressed 用 securecall 调它并看返回值决定是否短路暴雪默认逻辑，
 -- hooksecurefunc 改不了返回值，会导致 SecureTabPressed 又跑一遍（把以 / 开头的文本当命令补全覆盖掉）
 function ChatEdit_CustomTabPressed(self)
@@ -82,9 +148,7 @@ function ChatEdit_CustomTabPressed(self)
             securecallfunction(self.SetAttribute, self, "channelTarget", nil)
         end
         
-        if type(ChatEdit_UpdateHeader) == "function" then
-            pcall(securecallfunction, ChatEdit_UpdateHeader, self)
-        end
+        UpdateHeaderIfPossible(self)
         return true
     end
 
