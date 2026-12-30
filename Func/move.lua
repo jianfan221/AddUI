@@ -37,6 +37,7 @@ SetMove("MerchantFrame")				--售卖
 SetMove("MailFrame")					--邮箱
 SetMove("BankFrame")					--银行
 SetMove("TradeFrame", "Blizzard_UIPanels_Game")	--交易
+SetMove("TaxiFrame", "Blizzard_UIPanels_Game")	--飞行点（旧版）
 SetMove("GuildBankFrame")				--公会银行
 SetMove("SpellBookFrame")				--技能书
 SetMove("TabardFrame")					--会徽
