@@ -336,7 +336,6 @@ local function RestoreBrowseFilters(frame)
 	end
 
 	restoringBrowseFilters = true
-	local changed = false
 
 	-- 用上次保存的分类；没保存过（或已不可选）时退回旧行为：没选过就默认选地下城
 	local category = tonumber(AddUIDB.lfgBrowseCategory)
@@ -348,7 +347,6 @@ local function RestoreBrowseFilters(frame)
 	end
 	if category and categoryDropdown:GetValue() ~= category then
 		categoryDropdown:SetValue(category)
-		changed = true
 	end
 
 	-- 还原该分类下仍然存在的活动过滤
@@ -373,15 +371,10 @@ local function RestoreBrowseFilters(frame)
 		for _, id in ipairs(desiredActivities) do
 			activityDropdown:ValueSetSelected(id, true)
 		end
-		changed = true
 	end
 	activityDropdown:SetEnabled(currentCategory ~= nil and currentCategory > 0)
 	restoringBrowseFilters = false
-
-	-- 状态确实变了才发起搜索（跟手动选完一样），避免每次打开面板都重复搜索
-	if changed and LFGBrowse_DoSearch then
-		LFGBrowse_DoSearch()
-	end
+	-- 只还原筛选，不主动发起搜索（否则打开面板会自动刷一次，暴雪原生不会）
 end
 
 local function HookBrowseFilters()
