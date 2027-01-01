@@ -145,6 +145,9 @@ ns.AddTab("其他", function()
 		if ns.UpdateFishingSounds then ns.UpdateFishingSounds() end
 	end)
 
+	ns.AddSection("邮箱")
+	ns.AddCheck("全部打开时清理空邮件", "点击「全部打开」收附件时，顺手删掉已经取空、只剩信件的邮件", "mailClean")
+
 	ns.AddSection("鼠标提示")
 	local fopts = { { "鼠标提示:跟随", 1 }, { "鼠标提示:不跟随", 0 }, { "鼠标提示:非战斗跟随", 2 }, { "鼠标提示:禁用", 3 } }
 	ns.AddDropdown("鼠标提示跟随方式", "鼠标提示跟随方式", fopts, "ftip")

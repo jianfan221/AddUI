@@ -42,6 +42,7 @@ Func\Killauctionlowprice.lua
 Func\LFG.lua
 Func\M+Guild.lua
 Func\move.lua
+Func\MailClean.lua
 Func\Professions.lua
 Func\SCmacro.lua
 Func\MerchantSearch.lua

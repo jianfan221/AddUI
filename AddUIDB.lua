@@ -62,6 +62,7 @@ ns.Defaults = {
 	wcl = true, -- 右键菜单显示 WCL 链接
 	rio = true, -- 右键菜单显示 Raider.IO 链接
 	fishingSound = true, -- 钓鱼音效增强
+	mailClean = true, -- 全部打开时顺手删除收空的邮件
 	mountTrinket = true, -- 上坐骑自动换饰品(11122 替换14栏位)
 	flightTimeMap = true, -- 飞行地图节点悬停显示飞行时间(仅无限服，飞一次自动学习)
 	flightTimeBar = true, -- 飞行中屏幕显示到达倒计时进度条(仅无限服)
