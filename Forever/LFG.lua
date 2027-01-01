@@ -6,11 +6,11 @@ if WOW_PROJECT_ID ~= WOW_PROJECT_CAMELOT then return end
 local DELISTED_COLOR = CreateColor(0.3, 0.3, 0.3)
 local NORMAL_COLOR = CreateColor(0.9, 0.9, 0.9)
 local DIM_COLOR = CreateColor(0.7, 0.7, 0.7)
+local AREA_COLOR = CreateColor(0.5, 0.95, 0.5)
 
 local commentTexts = setmetatable({}, {__mode = "k"})
 local ageTexts = setmetatable({}, {__mode = "k"})
 local areaTexts = setmetatable({}, {__mode = "k"})
-local messageBoxes = setmetatable({}, {__mode = "k"})
 local whisperButtons = setmetatable({}, {__mode = "k"})
 local leaveButtons = setmetatable({}, {__mode = "k"})
 
@@ -64,9 +64,9 @@ local function ShowComment(entry)
 	if area == nil then area = "" end
 	areaText:SetText(area)
 	if info then
-		areaText:SetVertexColorFromBoolean(info.isDelisted, DELISTED_COLOR, DIM_COLOR)
+		areaText:SetVertexColorFromBoolean(info.isDelisted, DELISTED_COLOR, AREA_COLOR)
 	else
-		areaText:SetVertexColor(0.7, 0.7, 0.7)
+		areaText:SetVertexColor(AREA_COLOR.r, AREA_COLOR.g, AREA_COLOR.b)
 	end
 
 	local label = entry.PlaystyleLabel
@@ -97,47 +97,10 @@ local function HookComment()
 	ns.hook("LFGBrowseSearchEntry_Update", ShowComment)
 end
 
--- 输入框为主；点“发送信息”时：有内容直接密语，没内容则维持暴雪原行为（打开私聊窗口）
-local function AddMessageBox()
-	if not (AddUIDB and AddUIDB.lfgEnhance) then return end
-	local frame = LFGBrowseFrame
-	if not frame or not frame.SendMessageButton or messageBoxes[frame] then return end
-	local sendBtn, inviteBtn = frame.SendMessageButton, frame.GroupInviteButton
-	local box = CreateFrame("EditBox", "AddUILFGMessageBox", frame, "InputBoxTemplate")
-	box:SetHeight(20)
-	box:SetPoint("LEFT", sendBtn, "RIGHT", 8, 0)
-	box:SetPoint("RIGHT", inviteBtn, "LEFT", -8, 0)
-	box:SetAutoFocus(false)
-	box:SetMaxLetters(120)
-	box:SetText(AddUIDB.lfgMessageText or "")
-	box:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
-	-- 回车只是确认输入内容并退出编辑，发送只由按钮触发
-	box:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
-	box:SetScript("OnTextChanged", function(self, userInput)
-		if userInput and AddUIDB then AddUIDB.lfgMessageText = self:GetText() end
-	end)
-	messageBoxes[frame] = box
-	-- “发送信息”：输入框有内容 → 直接密语；为空 → 保持暴雪原样，打开私聊窗口
-	sendBtn:SetScript("OnClick", function()
-		local selected = frame.selectionBehavior and frame.selectionBehavior:GetSelectedElementData()[1]
-		local info = selected and C_LFGList.GetSearchResultInfo(selected.data.resultID)
-		local leaderName = info and info.leaderName
-		-- 受限时 leaderName 是秘密值：只能和 nil 比较
-		if leaderName == nil then return end
-		local text = box:GetText()
-		if not text or text == "" then
-			ChatFrameUtil.SendTell(leaderName)
-			return
-		end
-		C_ChatInfo.SendChatMessage(text, "WHISPER", nil, leaderName)
-	end)
-end
-
 local function HookVanillaLFG()
 	if ns.vanillaLFGHooked or not LFGBrowseSearchEntry_Update then return end
 	ns.vanillaLFGHooked = true
 	HookComment()
-	AddMessageBox()
 end
 
 -- 谁列表：每行加一键私聊求跨位面按钮
@@ -395,6 +358,66 @@ local function HookBrowseFilters()
 	frame:HookScript("OnShow", RestoreBrowseFilters)
 end
 
+-- 搜索结果右键菜单里加一项「申请加入」：直接把自己的状态密语给队长（职业/装等/主天赋/副天赋/所在位置，同聊天栏「报」按钮）
+-- 这个菜单是 LFGBrowseMixin:CreateSearchEntryMenu 用 MenuUtil.CreateContextMenu(LFGBrowseFrame.SearchEntryDropDown, ...) 建的，
+-- 那个字段其实不存在（owner 传的是 nil），菜单也没有 tag，Menu.ModifyMenu 挂不上；
+-- 只能 hook MenuUtil.CreateContextMenu，把生成器包一层，在原菜单项后面追加我们的按钮
+local recreatingEntryMenu = false
+
+-- 右键点中的那条搜索结果：此刻鼠标还在条目上，暴雪自己的代码也是用 GetMouseFoci 找悬停条目（LFGBrowseSearchEntry_Update）
+local function FindSearchEntryUnderCursor()
+	for _, frame in ipairs(GetMouseFoci() or {}) do
+		if frame.resultID ~= nil then return frame end
+	end
+end
+
+local function HookSearchEntryMenu()
+	if ns.searchEntryMenuHooked then return end
+	if type(MenuUtil) ~= "table" or type(MenuUtil.CreateContextMenu) ~= "function" then return end
+	ns.searchEntryMenuHooked = true
+	ns.hook(MenuUtil, "CreateContextMenu", function(owner, generator, ...)
+		if recreatingEntryMenu or owner ~= nil then return end	-- 只有搜索结果这条菜单的 owner 是 nil
+		if not (AddUIDB and AddUIDB.lfgEnhance) then return end
+		if not (LFGBrowseFrame and LFGBrowseFrame:IsShown()) then return end
+		local entry = FindSearchEntryUnderCursor()
+		if not entry then return end
+		local info = C_LFGList.GetSearchResultInfo(entry.resultID)
+		local leaderName = info and info.leaderName
+		if leaderName == nil then return end	-- 受限时是秘密值：只能和 nil 比较
+		if type(issecretvalue) == "function" and issecretvalue(leaderName) then return end
+
+		local function SendApply()
+			-- 发自己的状态：职业/装等/主天赋/副天赋/所在位置（同聊天栏「报」按钮那一行）
+			local text = ns.GetSelfReportText and ns.GetSelfReportText()
+			if not text or text == "" then
+				ChatFrameUtil.SendTell(leaderName)	-- 拿不到内容：跟「发送信息」一样，只打开密语框
+				return
+			end
+			C_ChatInfo.SendChatMessage(text, "WHISPER", nil, leaderName)
+		end
+
+		recreatingEntryMenu = true
+		MenuUtil.CreateContextMenu(owner, function(ownerInner, rootDescription)
+			generator(ownerInner, rootDescription)
+			-- 插在「发送信息」后面（文案就是全局字符串 SEND_MESSAGE）；找不到就追加到菜单末尾
+			local insertAt
+			for index, description in rootDescription:EnumerateElementDescriptions() do
+				local text = MenuUtil.GetElementText(description)
+				if text ~= nil and text == SEND_MESSAGE then
+					insertAt = index + 1
+					break
+				end
+			end
+			if insertAt then
+				rootDescription:Insert(MenuUtil.CreateButton("申请加入", SendApply), insertAt)
+			else
+				rootDescription:CreateButton("申请加入", SendApply)
+			end
+		end, ...)
+		recreatingEntryMenu = false
+	end)
+end
+
 ns.event("ADDON_LOADED", function(event, addon)
 	if addon == "Blizzard_GroupFinder_VanillaStyle" then
 		HookVanillaLFG()
@@ -402,6 +425,7 @@ ns.event("ADDON_LOADED", function(event, addon)
 		AddLeaveButton()
 		HookListingPlaystyle()
 		HookBrowseFilters()
+		HookSearchEntryMenu()
 	end
 end)
 HookVanillaLFG()
@@ -409,3 +433,4 @@ HookWhoList()
 AddLeaveButton()
 HookListingPlaystyle()
 HookBrowseFilters()
+HookSearchEntryMenu()
