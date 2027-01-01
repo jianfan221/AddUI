@@ -1,4 +1,141 @@
-﻿local _,ns = ...
+local _,ns = ...
+
+-- 无限服（Camelot）自身状态行（报按钮 / 寻求组队「申请加入」共用）：
+-- 没有专精接口（GetSpecialization 是 nil），天赋走双天赋(SpecGroup) + C_Traits 新天赋树
+local INFINITE_SPEC_NAMES = {
+	WARRIOR = {"武器", "狂怒", "防护"},
+	PALADIN = {"神圣", "防护", "惩戒"},
+	HUNTER = {"野兽控制", "射击", "生存"},
+	ROGUE = {"刺杀", "战斗", "敏锐"},
+	PRIEST = {"戒律", "神圣", "暗影"},
+	SHAMAN = {"元素", "增强", "恢复"},
+	MAGE = {"奥术", "火焰", "冰霜"},
+	WARLOCK = {"痛苦", "恶魔学识", "毁灭"},
+	DRUID = {"平衡", "野性战斗", "恢复"},
+}
+
+-- 无限服不一定有 issecretvalue
+local function IsSecretValue(v)
+	return issecretvalue ~= nil and issecretvalue(v) == true
+end
+
+-- 按天赋树分组读三系名称与已用点数（读法同 UI/Tip.lua）
+local function ReadTalentPointsByGroup(configID, treeID)
+	local infos = C_Traits.GetGroupDisplayInfoByTreeID(treeID)
+	if not infos or #infos ~= 3 then return end
+	local gids = {}
+	for i, info in ipairs(infos) do
+		if IsSecretValue(info.groupID) or IsSecretValue(info.displayName) then return end
+		gids[i] = info.groupID
+	end
+	local spent = {}
+	local gcis = C_Traits.GetGroupCurrencyInfo(configID, gids)
+	if gcis then
+		for _, gci in ipairs(gcis) do
+			local ci = gci.currencyInfos and gci.currencyInfos[1]
+			if ci and ci.spent and not IsSecretValue(ci.spent) then
+				spent[gci.traitNodeGroupID] = ci.spent
+			end
+		end
+	end
+	local names, points = {}, {}
+	for i, info in ipairs(infos) do
+		names[i] = info.displayName
+		points[i] = spent[info.groupID] or 0
+	end
+	return names, points
+end
+
+-- 兜底：分组数据缺失时，按节点横坐标三等分累加点数
+local function ReadTalentPointsByPosX(configID, treeID)
+	local nodes = C_Traits.GetTreeNodes(treeID)
+	if not nodes then return end
+	local list, minX, maxX = {}, nil, nil
+	for _, nodeID in ipairs(nodes) do
+		local ok, node = pcall(C_Traits.GetNodeInfo, configID, nodeID)
+		if ok and node then
+			local x, rank = node.posX, node.currentRank
+			if x and not IsSecretValue(x) and rank and not IsSecretValue(rank) then
+				list[#list + 1] = {x = x, rank = rank}
+				minX = minX and math.min(minX, x) or x
+				maxX = maxX and math.max(maxX, x) or x
+			end
+		end
+	end
+	if not minX or maxX <= minX then return end
+	local width = (maxX - minX) / 3
+	local points = {0, 0, 0}
+	for _, node in ipairs(list) do
+		local i = math.min(3, math.floor((node.x - minX) / width) + 1)
+		points[i] = points[i] + node.rank
+	end
+	return points
+end
+
+-- 一套天赋配置里点数最多的那棵树的名称
+local function GetConfigTalentName(configID, classFile)
+	if not configID or IsSecretValue(configID) then return end
+	local info = C_Traits.GetConfigInfo(configID)
+	local treeID = info and info.treeIDs and info.treeIDs[1]
+	if not treeID or IsSecretValue(treeID) then return end
+	local names, points = ReadTalentPointsByGroup(configID, treeID)
+	if not points then points = ReadTalentPointsByPosX(configID, treeID) end
+	if not points then return end
+	local best
+	for i = 1, #points do
+		if points[i] > 0 and (not best or points[i] > points[best]) then best = i end
+	end
+	if not best then return end
+	local name = names and names[best] or (INFINITE_SPEC_NAMES[classFile] and INFINITE_SPEC_NAMES[classFile][best])
+	if not name or IsSecretValue(name) then return end
+	return name
+end
+
+-- 双天赋：主天赋 = 当前这套点数最多的树，副天赋 = 另一套里点数最多的
+local function GetInfiniteTalentText()
+	if not (C_Traits and C_Traits.GetConfigInfo and C_Traits.GetGroupDisplayInfoByTreeID
+		and C_Traits.GetGroupCurrencyInfo and C_Traits.GetTreeNodes
+		and C_SpecializationInfo and C_SpecializationInfo.GetCombatConfigIDForSpecGroup) then
+		return
+	end
+	local classFile = select(2, UnitClass("player"))
+	local numGroups = (GetNumSpecGroups and GetNumSpecGroups()) or 1
+	local active = (C_SpecializationInfo.GetActiveSpecGroup and C_SpecializationInfo.GetActiveSpecGroup()) or 1
+	local order = {active}
+	for i = 1, numGroups do
+		if i ~= active then order[#order + 1] = i end
+	end
+	local main, sub
+	for _, g in ipairs(order) do
+		local ok, name = pcall(function()
+			return GetConfigTalentName(C_SpecializationInfo.GetCombatConfigIDForSpecGroup(g), classFile)
+		end)
+		if ok and name then
+			if not main then
+				main = name
+			elseif name ~= main and not sub then
+				sub = name
+			end
+		end
+	end
+	if not main then return end
+	local text = "主天赋:" .. main
+	if sub then text = text .. " 副天赋:" .. sub end
+	return text
+end
+
+-- 无限服点「报」/「申请加入」发的那一行
+function ns.GetSelfReportText()
+	local text = "职业:" .. select(1, UnitClass("player")) ..
+		" 装等:" .. format("%.1F", select(2, GetAverageItemLevel())) .. "/" .. format("%.1F", select(1, GetAverageItemLevel()))
+	local talent = GetInfiniteTalentText()
+	if talent then text = text .. " " .. talent end
+	-- 报区域名（如 贫瘠之地），不是子区域（如 力量谷）；子区域只在区域名为空时兜底
+	local pos = GetZoneText()
+	if not pos or pos == "" then pos = GetSubZoneText() end
+	return text .. " 所在位置:" .. (pos or "")
+end
+
 ns.event("PLAYER_LOGIN", function()
 if not AddUIDB.chatb then return end
 
@@ -140,6 +277,11 @@ end)
 -- 报告按钮
 local report = CreateChatButton(nil, "报", {255/255, 255/255, 0/255},
 	function()
+	-- 无限服（Camelot）只报 职业 / 装等 / 天赋 / 所在位置（与寻求组队「申请加入」同一行）
+	if WOW_PROJECT_ID == WOW_PROJECT_CAMELOT then
+		ChatFrame_OpenChat(ns.GetSelfReportText(), chatFrame)
+		return
+	end
 	local S_C = UnitStat("player", 1)
 	local AG_C = UnitStat("player", 2)
 	local IN_C = UnitStat("player", 4)
